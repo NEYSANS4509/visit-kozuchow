@@ -2,61 +2,61 @@
 import { PLACES } from '../data/places';
 
 /**
- * Stała reprezentująca brak filtrowania (wszystkie kategorie).
- * Używana w komponentach interfejsu użytkownika (np. filtrach i listach wyboru).
- */
-export const ALL_CATEGORIES = 'Wszystkie';
-
-/**
- * Czas symulowanego opóźnienia sieciowego w milisekundach.
- * Przydatny do testowania stanów ładowania (ActivityIndicator) w interfejsie użytkownika.
- */
-const NETWORK_DELAY_MS = 100;
-
-/**
- * Pomocnicza funkcja symulująca asynchroniczne zapytanie sieciowe (mock API).
- *
- * @param {*} data - Dane do zwrócenia po upływie zadanego czasu
- * @param {number} delay - Czas oczekiwania w milisekundach
- * @returns {Promise<*>}
- */
-const mockFetch = (data, delay = NETWORK_DELAY_MS) =>
-  new Promise((resolve) => setTimeout(() => resolve(data), delay));
-
-/**
- * Warstwa serwisowa (Wzorzec Repository) do obsługi bazy danych o zabytkach i salach ekspozycyjnych.
+ * Warstwa serwisowa (Wzorzec Repository) do natychmiastowej obsługi bazy danych o zabytkach i salach ekspozycyjnych.
+ * Zapewnia natychmiastowy, synchroniczny odczyt danych bez narzutu asynchroniczności (0 ms).
  */
 export const placesService = {
   /**
-   * Pobiera pełną kopię listy wszystkich głównych miejsc turystycznych.
+   * Synchroniczne pobranie obiektu lub sali po ID (dla sal automatycznie dziedziczy współrzędne obiektu nadrzędnego).
    *
-   * @returns {Promise<Array>} Lista obiektów historycznych
+   * @param {string} id - Identyfikator rekordu (np. 'place_01' lub 'room_01')
+   * @returns {Object|null} Znaleziony rekord lub null
    */
-  getAllPlaces: () => {
-    return mockFetch([...PLACES]);
+  getPlaceByIdSync: (id) => {
+    if (!id) return null;
+
+    let foundPlace = PLACES.find((item) => item.id === id);
+
+    if (!foundPlace) {
+      for (const place of PLACES) {
+        if (Array.isArray(place.rooms)) {
+          const matchingRoom = place.rooms.find((room) => room.id === id);
+          if (matchingRoom) {
+            foundPlace = {
+              ...matchingRoom,
+              parentPlaceId: place.id,
+              location: {
+                latitude: place.location?.latitude,
+                longitude: place.location?.longitude,
+                ...matchingRoom.location,
+              },
+            };
+            break;
+          }
+        }
+      }
+    }
+
+    return foundPlace ? { ...foundPlace } : null;
   },
 
   /**
-   * Wyszukuje miejsce lub salę na podstawie odczytanego kodu QR.
-   * Odporne na białe znaki oraz różnice w wielkości liter (case-insensitive).
-   * Przeszukuje zarówno obiekty główne, jak i sale wewnętrzne (rooms).
+   * Synchroniczne wyszukiwanie miejsca lub sali na podstawie odczytanego kodu QR.
+   * Dla sal wewnętrznych dołącza współrzędne GPS budynku nadrzędnego.
    *
-   * @param {string} rawQrCode - Surowa wartość odczytana z kamery lub skanera
-   * @returns {Promise<Object|null>} Znaleziony obiekt lub null
+   * @param {string} rawQrCode - Surowa wartość odczytana z kamery lub wpisana ręcznie
+   * @returns {Object|null} Znaleziony obiekt lub null
    */
-  getPlaceByQrCode: (rawQrCode) => {
+  getPlaceByQrCodeSync: (rawQrCode) => {
     const sanitizedCode = rawQrCode?.trim().toLowerCase();
+    if (!sanitizedCode) return null;
 
-    if (!sanitizedCode) {
-      return mockFetch(null);
-    }
-
-    // 1. Sprawdzenie głównych obiektów
+    // 1. Sprawdzenie dokładnego dopasowania głównych obiektów
     let foundPlace = PLACES.find(
       (item) => item.qrCode?.trim().toLowerCase() === sanitizedCode
     );
 
-    // 2. Jeśli nie znaleziono na liście głównej, sprawdzenie sal wewnętrznych (rooms)
+    // 2. Sprawdzenie dokładnego dopasowania sal wewnętrznych (rooms)
     if (!foundPlace) {
       for (const place of PLACES) {
         if (Array.isArray(place.rooms)) {
@@ -64,60 +64,85 @@ export const placesService = {
             (room) => room.qrCode?.trim().toLowerCase() === sanitizedCode
           );
           if (matchingRoom) {
-            foundPlace = { ...matchingRoom, parentPlaceId: place.id };
+            foundPlace = {
+              ...matchingRoom,
+              parentPlaceId: place.id,
+              location: {
+                latitude: place.location?.latitude,
+                longitude: place.location?.longitude,
+                ...matchingRoom.location,
+              },
+            };
             break;
           }
         }
       }
     }
 
-    return mockFetch(foundPlace ? { ...foundPlace } : null);
+    return foundPlace ? { ...foundPlace } : null;
   },
 
   /**
-   * Pobiera szczegółowe dane miejsca lub sali na podstawie unikalnego ID.
-   * Przeszukuje zarówno obiekty nadrzędne, jak i podrzędne ekspozycje.
+   * Uniwersalne synchroniczne rozpoznawanie zabytku lub sali z dowolnego ciągu znaków
+   * (kod QR z kamerki, wpisanie ręczne lub ścieżka Deep Link np. visitkozuchow://place/place_01).
    *
-   * @param {string} id - Identyfikator rekordu (np. 'place_01' lub 'room_01')
-   * @returns {Promise<Object|null>} Znaleziony rekord lub null
+   * @param {string} rawInput - Surowy tekst z QR skanera, pola ręcznego lub URL deep linku
+   * @returns {Object|null} Znaleziony obiekt lub null
    */
-  getPlaceById: (id) => {
-    if (!id) return mockFetch(null);
+  resolvePlaceFromStringSync: (rawInput) => {
+    if (!rawInput) return null;
 
-    // 1. Sprawdzenie głównych obiektów
-    let foundPlace = PLACES.find((item) => item.id === id);
+    let decoded = String(rawInput);
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch (_e) {
+      // Ignoruj błędy dekodowania uszkodzonego URI
+    }
 
-    // 2. Sprawdzenie sal ekspozycyjnych
+    const raw = decoded
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, 256);
+    if (!raw) return null;
+
+    let foundPlace = placesService.getPlaceByQrCodeSync(raw);
+
     if (!foundPlace) {
-      for (const place of PLACES) {
-        if (Array.isArray(place.rooms)) {
-          const matchingRoom = place.rooms.find((room) => room.id === id);
+      foundPlace = placesService.getPlaceByIdSync(raw);
+    }
+
+    if (!foundPlace) {
+      const lowerRaw = raw.toLowerCase();
+      for (const p of PLACES) {
+        if (
+          (p.qrCode && lowerRaw.includes(p.qrCode.toLowerCase())) ||
+          (p.id && lowerRaw.includes(p.id.toLowerCase()))
+        ) {
+          foundPlace = { ...p };
+          break;
+        }
+        if (Array.isArray(p.rooms)) {
+          const matchingRoom = p.rooms.find(
+            (r) =>
+              (r.qrCode && lowerRaw.includes(r.qrCode.toLowerCase())) ||
+              (r.id && lowerRaw.includes(r.id.toLowerCase()))
+          );
           if (matchingRoom) {
-            foundPlace = { ...matchingRoom, parentPlaceId: place.id };
+            foundPlace = {
+              ...matchingRoom,
+              parentPlaceId: p.id,
+              location: {
+                latitude: p.location?.latitude,
+                longitude: p.location?.longitude,
+                ...matchingRoom.location,
+              },
+            };
             break;
           }
         }
       }
     }
 
-    return mockFetch(foundPlace ? { ...foundPlace } : null);
-  },
-
-  /**
-   * Zwraca obiekty przefiltrowane według wybranej kategorii tematycznej.
-   *
-   * @param {string} category - Nazwa wybranej kategorii lub stała ALL_CATEGORIES
-   * @returns {Promise<Array>} Przefiltrowana lista obiektów
-   */
-  getPlacesByCategory: (category) => {
-    if (!category || category === ALL_CATEGORIES) {
-      return mockFetch([...PLACES]);
-    }
-
-    const filtered = PLACES.filter(
-      (item) => item.category?.toLowerCase() === category.trim().toLowerCase()
-    );
-
-    return mockFetch([...filtered]);
+    return foundPlace;
   },
 };

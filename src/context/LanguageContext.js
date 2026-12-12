@@ -1,12 +1,16 @@
 // src/context/LanguageContext.js
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  STORAGE_KEYS,
+  getLanguageSync,
+  saveLanguage,
+  isValidLanguage,
+  migrateLegacyKeyIfNeeded,
+} from '../services/storageService';
 
 import pl from '../i18n/pl.json';
 import en from '../i18n/en.json';
 import de from '../i18n/de.json';
-
-const STORAGE_KEY = '@visit_kozuchow_language';
 
 const TRANSLATIONS = { pl, en, de };
 
@@ -24,39 +28,34 @@ const LanguageContext = createContext(null);
  * automatyczne tłumaczenie interfejsu (i18n), asystenta AI oraz lektora TTS.
  */
 export function LanguageProvider({ children }) {
-  const [language, setLanguageState] = useState('pl');
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [language, setLanguageState] = useState(() => getLanguageSync() || 'pl');
+  const [isLoaded, setIsLoaded] = useState(true);
 
-  // Wczytanie zapisanego języka z pamięci podręcznej AsyncStorage
+  // Jednorazowa migracja starszego wyboru języka z AsyncStorage (jeśli nie ma jeszcze w SQLite)
   useEffect(() => {
     let isMounted = true;
-    (async () => {
-      try {
-        const saved = await AsyncStorage.getItem(STORAGE_KEY);
-        if (isMounted && saved && ['pl', 'en', 'de'].includes(saved)) {
-          setLanguageState(saved);
-        }
-      } catch (_e) {
-        // Cicha obsługa błędu odczytu pamięci
-      } finally {
-        if (isMounted) setIsLoaded(true);
+    if (getLanguageSync() !== null) return undefined;
+
+    migrateLegacyKeyIfNeeded(STORAGE_KEYS.LANGUAGE, (saved) => {
+      if (isMounted && isValidLanguage(saved)) {
+        setLanguageState(saved);
       }
-    })();
+    })
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setIsLoaded(true);
+      });
 
     return () => {
       isMounted = false;
     };
   }, []);
 
-  // Zmiana i trwały zapis wybranego języka
-  const setLanguage = useCallback(async (newLang) => {
-    if (!['pl', 'en', 'de'].includes(newLang)) return;
+  // Zmiana i trwały synchroniczny zapis wybranego języka w SQLite
+  const setLanguage = useCallback((newLang) => {
+    if (!isValidLanguage(newLang)) return;
     setLanguageState(newLang);
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, newLang);
-    } catch (_e) {
-      // Ignorowanie błędu zapisu w trybie offline
-    }
+    saveLanguage(newLang);
   }, []);
 
   /**
@@ -66,7 +65,7 @@ export function LanguageProvider({ children }) {
    *
    * @param {string} keyPath - Ścieżka klucza w formacie 'sekcja.podklucz'
    * @param {object} params - Opcjonalne parametry do podstawienia {{zmienna}}
-   * @returns {string} Przetłumaczony tekst
+   * @returns {string|any} Przetłumaczony tekst lub struktura (np. tablica podpowiedzi)
    */
   const t = useCallback(
     (keyPath, params = {}) => {
@@ -100,18 +99,62 @@ export function LanguageProvider({ children }) {
   );
 
   /**
-   * Tłumaczy dane pojedynczego zabytku na aktualnie wybrany język.
-   * Podmienia tytuł, kategorię, opisy i ciekawostki z bazy tłumaczeń.
+   * Tłumaczy pojedynczą salę ekspozycyjną (np. room_01, room_02) na aktualny język.
+   */
+  const translateRoom = useCallback(
+    (room) => {
+      if (!room || !room.id) return room;
+      const roomTranslations =
+        TRANSLATIONS[language]?.rooms?.[room.id] || TRANSLATIONS.pl?.rooms?.[room.id];
+      if (!roomTranslations) return room;
+
+      return {
+        ...room,
+        title: roomTranslations.title || room.title,
+        category: roomTranslations.category || room.category,
+        shortDescription: roomTranslations.shortDescription || room.shortDescription,
+        fullDescription: roomTranslations.fullDescription || room.fullDescription,
+        funFact: roomTranslations.funFact || room.funFact,
+        openingHours: roomTranslations.openingHours || room.openingHours,
+        location: room.location
+          ? {
+              ...room.location,
+              address: roomTranslations.address || room.location.address,
+            }
+          : roomTranslations.address
+          ? { address: roomTranslations.address }
+          : room.location,
+      };
+    },
+    [language]
+  );
+
+  /**
+   * Tłumaczy dane pojedynczego zabytku (lub samodzielnej sali otwartej z QR/listy)
+   * na aktualnie wybrany język, włącznie z zagnieżdżoną listą sal ekspozycyjnych.
    *
-   * @param {object} place - Obiekt zabytku z PLACES
+   * @param {object} place - Obiekt zabytku lub sali z PLACES
    * @returns {object} Zabytek z przetłumaczonymi polami
    */
   const translatePlace = useCallback(
     (place) => {
       if (!place || !place.id) return place;
 
-      const placeTranslations = TRANSLATIONS[language]?.places?.[place.id] || TRANSLATIONS.pl?.places?.[place.id];
-      if (!placeTranslations) return place;
+      // Jeśli przekazano bezpośrednio obiekt sali muzealnej (np. room_01 ze skanera QR)
+      if (TRANSLATIONS[language]?.rooms?.[place.id] || TRANSLATIONS.pl?.rooms?.[place.id]) {
+        return translateRoom(place);
+      }
+
+      const placeTranslations =
+        TRANSLATIONS[language]?.places?.[place.id] || TRANSLATIONS.pl?.places?.[place.id];
+
+      const translatedRooms = Array.isArray(place.rooms)
+        ? place.rooms.map((r) => translateRoom(r))
+        : place.rooms;
+
+      if (!placeTranslations) {
+        return Array.isArray(place.rooms) ? { ...place, rooms: translatedRooms } : place;
+      }
 
       return {
         ...place,
@@ -121,9 +164,10 @@ export function LanguageProvider({ children }) {
         fullDescription: placeTranslations.fullDescription || place.fullDescription,
         funFact: placeTranslations.funFact || place.funFact,
         openingHours: placeTranslations.openingHours || place.openingHours,
+        ...(Array.isArray(place.rooms) ? { rooms: translatedRooms } : {}),
       };
     },
-    [language]
+    [language, translateRoom]
   );
 
   const ttsLocale = useMemo(() => TTS_LOCALES[language] || 'pl-PL', [language]);

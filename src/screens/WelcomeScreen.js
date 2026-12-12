@@ -1,172 +1,163 @@
 // src/screens/WelcomeScreen.js
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
-  Animated,
   StatusBar,
   TouchableWithoutFeedback,
-  AccessibilityInfo,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+  withDelay,
+  cancelAnimation,
+  runOnJS,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAccessibility } from '../context/AccessibilityContext';
+import { useLanguage } from '../context/LanguageContext';
 import { useScaledStyles } from '../hooks/useScale';
 
 /**
- * Ekran powitalny (splash screen) aplikacji Visit Kożuchów.
- * Prezentuje animowaną sekwencję wejścia logo i automatycznie przekierowuje do katalogu 'Explore'.
- * Obsługuje wytyczne WCAG 2.3.3 (Reduce Motion) dla osób z nadwrażliwością na ruch.
+ * Ekran powitalny aplikacji Visit Kożuchów.
+ * Prezentuje zwięzłą, szybką animację wejścia w pełni w wątku UI (Reanimated Worklets)
+ * oraz respektuje wybraną w aplikacji opcję Reduce Motion i aktualny język interfejsu.
  *
  * @param {object} navigation - Obiekt nawigacji React Navigation
  */
 export default function WelcomeScreen({ navigation }) {
-  const { scale, styles } = useScaledStyles(createStyles);
+  const { styles } = useScaledStyles(createStyles);
+  const { reduceMotion } = useAccessibility();
+  const { t } = useLanguage();
 
-  // Wartości animacji wyjścia całego ekranu
-  const screenOpacity = useRef(new Animated.Value(1)).current;
+  const hasNavigatedRef = useRef(false);
+  const screenOpacity = useSharedValue(1);
+  const pinOpacity = useSharedValue(reduceMotion ? 1 : 0);
+  const pinTranslateY = useSharedValue(reduceMotion ? 0 : -20);
+  const pinScale = useSharedValue(reduceMotion ? 1 : 0.9);
+  const textOpacity = useSharedValue(reduceMotion ? 1 : 0);
+  const textTranslateY = useSharedValue(reduceMotion ? 0 : 16);
 
-  // Wartości animacji górnego elementu (1.png - pineska z zamkiem)
-  const pinOpacity = useRef(new Animated.Value(0)).current;
-  const pinTranslateY = useRef(new Animated.Value(-30)).current;
-  const pinScale = useRef(new Animated.Value(0.85)).current;
+  const navigateToExplore = useCallback(() => {
+    if (typeof navigation.isFocused === 'function' && !navigation.isFocused()) return;
+    navigation.replace('Explore');
+  }, [navigation]);
 
-  // Wartości animacji dolnego elementu (2.png - napis Visit Kożuchów)
-  const textOpacity = useRef(new Animated.Value(0)).current;
-  const textTranslateY = useRef(new Animated.Value(25)).current;
+  const proceedToApp = useCallback(() => {
+    if (hasNavigatedRef.current) return;
+    hasNavigatedRef.current = true;
 
-  // Płynne przejście do głównej części aplikacji
-  const proceedToApp = () => {
-    Animated.timing(screenOpacity, {
-      toValue: 0,
-      duration: 350,
-      useNativeDriver: true,
-    }).start(() => {
-      navigation.replace('Explore');
-    });
-  };
+    if (reduceMotion) {
+      navigateToExplore();
+      return;
+    }
+
+    screenOpacity.value = withTiming(
+      0,
+      { duration: 150, easing: Easing.out(Easing.quad) },
+      (finished) => {
+        'worklet';
+        if (finished) {
+          runOnJS(navigateToExplore)();
+        }
+      }
+    );
+  }, [navigateToExplore, reduceMotion, screenOpacity]);
 
   useEffect(() => {
     let isMounted = true;
     let exitTimer = null;
 
-    // WCAG 2.3.3: Sprawdzanie systemowego ograniczenia ruchu
-    AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
-      if (!isMounted) return;
+    if (reduceMotion) {
+      pinOpacity.value = 1;
+      pinTranslateY.value = 0;
+      pinScale.value = 1;
+      textOpacity.value = 1;
+      textTranslateY.value = 0;
+      exitTimer = setTimeout(() => {
+        if (isMounted) proceedToApp();
+      }, 120);
+    } else {
+      const springConfig = { damping: 14, stiffness: 160, mass: 0.8 };
 
-      if (reduceMotion) {
-        // Natychmiastowe wyświetlenie obu grafik bez ruchu
-        pinOpacity.setValue(1);
-        pinTranslateY.setValue(0);
-        pinScale.setValue(1);
-        textOpacity.setValue(1);
-        textTranslateY.setValue(0);
-        exitTimer = setTimeout(proceedToApp, 1600);
-      } else {
-        // Płynna sekwencja kaskadowa: najpierw pineska, chwilę po niej napis
-        Animated.sequence([
-          // 1. Wejście pineski (górna grafika)
-          Animated.parallel([
-            Animated.timing(pinOpacity, {
-              toValue: 1,
-              duration: 550,
-              useNativeDriver: true,
-            }),
-            Animated.spring(pinTranslateY, {
-              toValue: 0,
-              friction: 6,
-              tension: 45,
-              useNativeDriver: true,
-            }),
-            Animated.spring(pinScale, {
-              toValue: 1,
-              friction: 5,
-              tension: 40,
-              useNativeDriver: true,
-            }),
-          ]),
-          // 2. Wejście napisu z dołu (dolna grafika)
-          Animated.parallel([
-            Animated.timing(textOpacity, {
-              toValue: 1,
-              duration: 450,
-              useNativeDriver: true,
-            }),
-            Animated.spring(textTranslateY, {
-              toValue: 0,
-              friction: 7,
-              tension: 50,
-              useNativeDriver: true,
-            }),
-          ]),
-        ]).start(() => {
-          // 3. Krótka pauza na zapoznanie się z ekranem i płynne przejście
-          if (isMounted) {
-            exitTimer = setTimeout(proceedToApp, 1400);
-          }
-        });
-      }
-    });
+      pinOpacity.value = withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) });
+      pinTranslateY.value = withSpring(0, springConfig);
+      pinScale.value = withSpring(1, springConfig);
+
+      textOpacity.value = withDelay(
+        60,
+        withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) })
+      );
+      textTranslateY.value = withSpring(0, springConfig);
+
+      exitTimer = setTimeout(() => {
+        if (isMounted) proceedToApp();
+      }, 480);
+    }
 
     return () => {
       isMounted = false;
       if (exitTimer) clearTimeout(exitTimer);
+      cancelAnimation(screenOpacity);
+      cancelAnimation(pinOpacity);
+      cancelAnimation(pinTranslateY);
+      cancelAnimation(pinScale);
+      cancelAnimation(textOpacity);
+      cancelAnimation(textTranslateY);
     };
-  }, []);
+  }, [
+    pinOpacity,
+    pinScale,
+    pinTranslateY,
+    proceedToApp,
+    reduceMotion,
+    screenOpacity,
+    textOpacity,
+    textTranslateY,
+  ]);
+
+  const containerAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: screenOpacity.value,
+  }));
+
+  const pinAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: pinOpacity.value,
+    transform: [{ translateY: pinTranslateY.value }, { scale: pinScale.value }],
+  }));
+
+  const textAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: textOpacity.value,
+    transform: [{ translateY: textTranslateY.value }],
+  }));
 
   return (
     <TouchableWithoutFeedback onPress={proceedToApp} accessible={false}>
-      <Animated.View style={[styles.container, { opacity: screenOpacity }]}>
+      <Animated.View style={[styles.container, containerAnimatedStyle]}>
         <StatusBar barStyle="light-content" backgroundColor="#0D6EFD" translucent />
 
         <SafeAreaView style={styles.safeArea}>
           <View style={styles.logoGroup}>
-            {/* 1.png: Górna grafika z ilustracją zamku / pineską */}
             <Animated.Image
               source={require('../../assets/1.png')}
-              style={[
-                styles.pinImage,
-                {
-                  opacity: pinOpacity,
-                  transform: [{ translateY: pinTranslateY }, { scale: pinScale }],
-                },
-              ]}
+              style={[styles.pinImage, pinAnimatedStyle]}
               resizeMode="contain"
               accessible={true}
               accessibilityRole="image"
-              accessibilityLabel="Ilustracja Zamku w Kożuchowie"
+              accessibilityLabel={t('welcome.castleIllustration')}
             />
 
-            {/* 2.png: Dolna grafika z typografią Visit Kożuchów */}
             <Animated.Image
               source={require('../../assets/2.png')}
-              style={[
-                styles.textImage,
-                {
-                  opacity: textOpacity,
-                  transform: [{ translateY: textTranslateY }],
-                },
-              ]}
+              style={[styles.textImage, textAnimatedStyle]}
               resizeMode="contain"
               accessible={true}
               accessibilityRole="image"
-              accessibilityLabel="Visit Kożuchów"
+              accessibilityLabel={t('common.appName')}
             />
           </View>
-
-          {/* Podpis informujący o wersji testowej */}
-          <Animated.View
-            style={[styles.disclaimerContainer, { opacity: textOpacity }]}
-            accessible={true}
-            accessibilityRole="text"
-            accessibilityLabel="Wersja testowa aplikacji. Funkcje oraz treści mogą ulec zmianie."
-          >
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>WERSJA TESTOWA</Text>
-            </View>
-            <Text style={styles.disclaimerText}>
-              Aplikacja w fazie rozwoju — funkcje oraz treści mogą ulec zmianie.
-            </Text>
-          </Animated.View>
         </SafeAreaView>
       </Animated.View>
     </TouchableWithoutFeedback>
@@ -199,34 +190,5 @@ const createStyles = (scale) =>
     textImage: {
       width: 250 * scale,
       height: 110 * scale,
-    },
-    disclaimerContainer: {
-      position: 'absolute',
-      bottom: 24 * scale,
-      left: 20 * scale,
-      right: 20 * scale,
-      alignItems: 'center',
-    },
-    badge: {
-      backgroundColor: 'rgba(255, 255, 255, 0.18)',
-      borderColor: 'rgba(255, 255, 255, 0.4)',
-      borderWidth: 1,
-      paddingHorizontal: 10 * scale,
-      paddingVertical: 3 * scale,
-      borderRadius: 10 * scale,
-      marginBottom: 6 * scale,
-    },
-    badgeText: {
-      color: '#FFFFFF',
-      fontSize: 10 * scale,
-      fontWeight: '700',
-      letterSpacing: 0.8,
-    },
-    disclaimerText: {
-      color: 'rgba(255, 255, 255, 0.8)',
-      fontSize: 11 * scale,
-      lineHeight: 15 * scale,
-      textAlign: 'center',
-      fontWeight: '500',
     },
   });

@@ -21,17 +21,9 @@
     "detail": "Details"
   },
   "welcome": {
-    "badge": "OFFICIAL CITY GUIDE",
-    "title": "Discover the secrets of",
-    "titleCity": "Kożuchów",
-    "subtitle": "Over 700 years of captivating history, intact medieval fortifications, Piast castle, and an interactive real-time AI guide.",
-    "startBtn": "Start Exploring",
-    "features": {
-      "monuments": "12 unique historical sites",
-      "audio": "Narrated audio guide",
-      "map": "Satellite GPS navigation",
-      "ai": "Real-time AI tour guide"
-    }
+    "testBadge": "PREVIEW BUILD",
+    "testDisclaimer": "App under active development — features and content may change.",
+    "castleIllustration": "Kożuchów Castle illustration"
   },
   "explore": {
     "searchPlaceholder": "Search monuments, streets, sights...",
@@ -42,41 +34,46 @@
       "memorials": "Memorial Sites",
       "architecture": "Architecture"
     },
-    "aiBannerTitle": "Virtual AI Tour Guide",
-    "aiBannerDesc": "Ask questions about town history, custom routes, or dining",
-    "aiBannerBtn": "Chat Now",
-    "qrBannerTitle": "Scan QR codes in the town",
-    "qrBannerDesc": "Scan any monument plaque to instantly trigger the audio guide",
+    "sortByNearest": "Nearest first",
+    "sortDefault": "Default",
     "placesCount": "{{count}} historic sites in Kożuchów",
     "noResults": "No historical sites matching your query.",
     "clearSearch": "Clear search",
     "favorites": "Favorites",
     "favoritesEmpty": "No favorites saved yet",
     "favoritesEmptySub": "Tap the bookmark icon on any monument to add it to your itinerary.",
+    "buildFavoritesRoute": "Plot route from favorites on map ({{count}} stops)",
+    "addFavorite": "Add {{title}} to favorites",
+    "removeFavorite": "Remove {{title}} from favorites",
+    "openCardHint": "Opens monument details with photo gallery and audio guide",
+    "openSettingsHint": "Opens appearance, language, and accessibility settings",
+    "openLegalLabel": "Terms & Privacy Policy",
+    "openLegalHint": "Opens legal and privacy information",
     "mapFullScreen": "Full Screen",
     "mapGpsTitle": "Kożuchów from above (GPS)",
     "mapTapToOpen": "Tap to open full interactive map",
     "minutes": "min",
-    "wheelchair": "Wheelchair accessible"
+    "wheelchair": "Wheelchair accessible",
+    "viewCarousel": "Carousel view",
+    "viewList": "List view"
   },
   "map": {
-    "filterAll": "All",
-    "filterMonuments": "Monuments",
-    "filterNature": "Parks",
     "myLocation": "My Location",
     "openRoutePlanner": "Plan a Route",
     "activeRouteTitle": "Active Walking Trail",
     "routeStop": "STOP {{current}} OF {{total}}",
+    "prevStop": "Previous stop",
     "nextStop": "Next Stop",
     "endRoute": "End Route",
     "shareRoute": "Share Route",
+    "shareRouteTitle": "Kożuchów Walking Trail",
+    "shareRouteHeader": "Kożuchów Walking Trail ({{count}} stops, distance {{dist}}):",
+    "compassBearing": "Heading: {{dir}} ({{deg}}°)",
+    "navigateExternal": "Directions",
     "distance": "Distance",
     "duration": "Duration",
     "stops": "stops",
     "planCustomRoute": "Plan your custom route",
-    "quickRoutes": "Suggested walking routes:",
-    "classicRoute": "Classic highlights loop (1h)",
-    "fullRoute": "All monuments grand tour (2.5h)",
     "customRouteTab": "Custom Route",
     "aiRoutesTab": "AI Routes",
     "selectPlacesTitle": "Select sights to visit:",
@@ -85,8 +82,27 @@
     "loadRoute": "Load this route on map",
     "routePts": "stops",
     "applyRoute": "Confirm Route",
-    "satelliteView": "Satellite",
-    "standardView": "Map"
+    "autoSortedByGps": "Stops are automatically ordered into the shortest walking route from your GPS location.",
+    "arrivedBadge": "You arrived!",
+    "openStopDetailHint": "Centers the map on this stop and opens monument details",
+    "presets": {
+      "preset_1h": {
+        "title": "Quick Highlights Walk (~1h)",
+        "subtitle": "Key medieval sights in the town center"
+      },
+      "preset_1_5h": {
+        "title": "Fortifications & Mysteries Trail (~1.5h)",
+        "subtitle": "Castle, ramparts, bastions, and hidden details"
+      },
+      "preset_2h": {
+        "title": "Sacred Heritage & Memorials (~2h)",
+        "subtitle": "Historic churches, lapidarium, and necropolises"
+      },
+      "preset_2_5h": {
+        "title": "Grand Kożuchów Loop (~2.5h)",
+        "subtitle": "Comprehensive tour of the entire historic town"
+      }
+    }
   },
   "detail": {
     "tabs": {
@@ -97,68 +113,128 @@
     },
     "listenAudio": "Listen to Audio Guide",
     "stopAudio": "Stop Narration",
+    "listenPill": "Listen",
+    "stopPill": "Stop",
+    "pausePill": "Pause",
+    "resumePill": "Resume",
+    "pauseAudio": "Pause Audio Guide",
+    "resumeAudio": "Resume Audio Guide",
+    "locatedIn": "Inside: {{parent}}",
+    "audioHint": "Plays or stops spoken audio description of this monument",
     "showOnMap": "Show on Map",
+    "navigateExternal": "Walking Directions",
+    "zoomPhotoHint": "Tap photo to view fullscreen",
+    "doubleTapZoom": "Double-tap to zoom in or out",
     "openingHours": "Opening Hours",
     "address": "Address",
     "duration": "Estimated Visit",
+    "accessibilityTitle": "Accessibility",
     "wheelchairAccessible": "Accessible for wheelchair users",
     "wheelchairNotAccessible": "Architectural barriers present (stairs)",
+    "qrCodeLabel": "Plaque QR Code",
     "roomsTitle": "Exhibitions & Rooms",
     "funFactTitle": "Did you know?",
     "shareTitle": "Share this monument"
+  },
+  "legal": {
+    "privacyTab": "Privacy Policy",
+    "termsTab": "Terms of Use",
+    "closeLabel": "Close legal documents",
+    "privacyTitle": "Privacy Policy — Visit Kożuchów",
+    "privacyUpdated": "Last updated: November 2026",
+    "p1Title": "1. App Purpose & No User Accounts",
+    "p1Body": "Visit Kożuchów is an educational, Offline-First mobile heritage guide. It requires no registration, performs no user profiling, and collects no personally identifiable information.",
+    "p2Title": "2. Device Permissions",
+    "p2CameraLabel": "Camera:",
+    "p2CameraBody": "Used strictly in real time on your device to scan QR plaques on monuments. No photos or video streams are saved or transmitted.",
+    "p2GpsLabel": "Location (GPS):",
+    "p2GpsBody": "Processed locally while the app is open to display distances to monuments and center the walking map.",
+    "p3Title": "3. AI Tour Guide (Online Feature)",
+    "p3Body": "When online, questions typed into the AI Tour Guide chat and approximate distances to local sights are sent over encrypted HTTPS to an external language model provider (Groq API) solely to generate an answer. Chat history is stored only on your device.",
+    "p4Title": "4. Local Storage",
+    "p4Body": "Saved favorites, language, appearance preferences, and chat history are stored locally on your device (SQLite) and can be cleared at any time.",
+    "termsTitle": "Terms of Use — Visit Kożuchów",
+    "termsVersion": "Document version: 1.1 (2026)",
+    "t1Title": "§ 1. General Provisions",
+    "t1Body1": "1. These terms govern the use of the free mobile tourist guide to the historic town of Kożuchów.",
+    "t1Body2": "2. Using the application is voluntary and free of charge.",
+    "t2Title": "§ 2. Safety While Sightseeing",
+    "t2Body1": "1. Please remain attentive to traffic, stairs, defensive walls, and terrain around the historic moat while using the map, QR scanner, or audio guide.",
+    "t2Body2": "2. AI Tour Guide answers are provided for educational guidance; please verify opening hours with on-site monument notices.",
+    "t3Title": "§ 3. Intellectual Property",
+    "t3Body": "Historical descriptions, curated trails, and photographs belong to the project creators or are used under educational fair use."
   },
   "qr": {
     "title": "Scan QR Code",
     "subtitle": "Point your camera at the QR plaque located on the monument",
     "cameraPermission": "Camera access is required to scan monument QR codes.",
     "grantPermission": "Grant Permission",
+    "checkingPermissions": "Checking camera permissions...",
     "scanSuccess": "Monument identified successfully!",
-    "scanFailed": "QR code does not match any recognized Kożuchów monument."
+    "scanFailed": "QR code does not match any recognized Kożuchów monument.",
+    "torchOn": "Turn off flashlight",
+    "torchOff": "Turn on flashlight",
+    "manualEntryBtn": "Enter code manually",
+    "manualTitle": "Manual Code Entry",
+    "manualDesc": "Type the code printed on the monument plaque (e.g. KZ-01-PLACE) or tap a sample code:",
+    "manualPlaceholder": "e.g. KZ-01-PLACE",
+    "manualSubmit": "Open Monument"
   },
   "settings": {
     "title": "Settings",
-    "themeSection": "Appearance & Theme",
-    "themeDesc": "Choose your preferred appearance:",
+    "themeSection": "Appearance",
     "themeSystem": "System",
     "themeLight": "Light",
     "themeDark": "Dark",
-    "languageSection": "App Language",
-    "languageDesc": "Choose interface, audio guide, and AI assistant language:",
-    "languages": {
-      "pl": "Polski (Polish)",
-      "en": "English",
-      "de": "Deutsch (German)"
-    },
-    "accessibilitySection": "Digital Accessibility (WCAG 2.1)",
+    "languageSection": "Language",
+    "accessibilitySection": "Accessibility",
     "colorBlind": "Color Blind Mode",
-    "colorBlindDesc": "Replaces problematic color combinations with accessible palettes.",
+    "colorBlindDesc": "Uses color-safe accents and clearer status indicators.",
     "highContrast": "High Contrast",
-    "highContrastDesc": "Contrast ratio above 7:1 (WCAG AAA) with crisp borders.",
+    "highContrastDesc": "Sharper text contrast and stronger card outlines.",
     "largeText": "Large Text",
-    "largeTextDesc": "Increases text size by 25% across the entire app.",
+    "largeTextDesc": "Increases font sizes across the app by 25%.",
     "reduceMotion": "Reduce Motion",
-    "reduceMotionDesc": "Calmer transitions for vestibular motion sensitivity.",
-    "resetBtn": "Reset Accessibility Settings",
-    "infoSection": "About App",
-    "appTagline": "Official mobile tourist guide for Kożuchów",
-    "footerBuild": "Visit Kożuchów • Version 1.0",
-    "footerStandard": "Built in accordance with WCAG 2.1 Level AA standards"
+    "reduceMotionDesc": "Minimizes screen transitions and interface animations.",
+    "ttsSpeed": "Audio Guide Speed",
+    "ttsSpeedDesc": "Adjust narration tempo for the audio guide and AI voice.",
+    "resetBtn": "Reset accessibility options",
+    "infoSection": "About",
+    "appTagline": "Mobile heritage guide to Kożuchów",
+    "legal": "Terms & Privacy Policy",
+    "clearDataBtn": "Clear saved data",
+    "clearDataDesc": "Removes saved favorites, AI chat history, and cached GPS location.",
+    "clearDataTitle": "Clear local data?",
+    "clearDataConfirm": "This will permanently delete your saved favorites, AI chat history, and cached GPS coordinates.",
+    "clearDataAction": "Clear",
+    "clearDataDoneTitle": "Data cleared",
+    "clearDataDoneMsg": "All locally stored user data has been cleared.",
+    "version": "Version {{version}}"
   },
   "chat": {
     "title": "AI Tour Guide",
     "subtitle": "Kożuchów Heritage Expert",
+    "gpsActive": "Live GPS Active",
+    "onlineBadge": "AI Online",
+    "offlineBadge": "Offline Mode",
+    "welcomeMessage": "Hello! I am your AI tour guide for Kożuchów with live GPS navigation. Ask me about historical secrets, walking routes, or dining!",
     "placeholder": "Ask anything about Kożuchów...",
     "send": "Send",
+    "clearChat": "New chat",
     "thinking": "The guide is composing an answer...",
     "quickPrompts": [
-      "What should I see in 1 hour?",
-      "Tell me about the hidden castle tower",
-      "Where can I grab lunch nearby?",
-      "Why are the city walls unique?"
+      "1-hour walking route",
+      "2-hour highlights tour",
+      "Where can I eat nearby?",
+      "Castle tower mystery",
+      "Defensive walls & moat",
+      "Sepulchral Lapidarium"
     ],
     "openPlace": "Open: {{title}}",
     "showRoute": "Show route on map ({{count}} stops)",
     "speakAnswer": "Listen to audio narration",
+    "listenShort": "Listen",
+    "stopSpeaking": "Stop",
     "fallbackError": "Sorry, I could not generate an answer right now. Please try asking again."
   },
   "places": {
@@ -204,7 +280,7 @@
     },
     "place_06": {
       "title": "Town Hall & Market Square",
-      "category": "Monuments",
+      "category": "Architecture",
       "shortDescription": "Historic square with a Gothic-Neoclassical Town Hall and ancient cellars.",
       "fullDescription": "Kożuchów's Market Square was laid out in the 13th century on a regular chessboard grid. At its center stands the Town Hall with Gothic origins, remodeled in Renaissance and Neoclassical styles. Deep multi-level cellars extend beneath the square, where Kożuchów's celebrated beer was once aged.",
       "funFact": "In the 15th century, beer brewed in Kożuchów was so renowned that it was exported directly to the ducal courts in Głogów and Wrocław!",
@@ -236,7 +312,7 @@
     },
     "place_10": {
       "title": "Church of the Holy Spirit",
-      "category": "Monuments",
+      "category": "Architecture",
       "shortDescription": "Medieval hospital church from the turn of the 13th and 14th centuries.",
       "fullDescription": "The Church of the Holy Spirit is a 14th-century Gothic hospital church founded to serve an almshouse outside the city walls. It represents the only preserved trace of medieval healthcare in the region, featuring late Gothic net vaulting and a gabled facade.",
       "funFact": "In medieval times, hospitals were not medical clinics but hospices and shelters for the sick, poor, and arriving pilgrims!",
@@ -257,6 +333,26 @@
       "fullDescription": "Kożuchów's historic water tower from 1908 is a municipal engineering marvel built on the town's highest summit (112 m above sea level). Constructed from red clinker brick in Neo-Gothic and Art Nouveau style, it houses a steel Intze reservoir with a 150 m³ capacity.",
       "funFact": "Because it was built on the town's highest hill, municipal water pressure was maintained entirely by natural gravity without electric pumps!",
       "openingHours": "Exterior view available 24/7"
+    }
+  },
+  "rooms": {
+    "room_01": {
+      "title": "Knight's Hall",
+      "category": "Exhibitions",
+      "shortDescription": "Grand ceremonial hall featuring medieval weaponry and coats of arms.",
+      "fullDescription": "The Knight's Hall at Kożuchów Castle is a ceremonial chamber evoking the military might of the Duchy of Głogów and Piast defensive traditions. It commemorates the garrison of Prince Sigismund Jagiellon, who eradicated robber-knight bands across the region. The exhibition showcases replica medieval weaponry, armor, heraldic shields, and the story of the castle's heroic defense during the bloody siege by Duke Jan II the Mad in 1488.",
+      "funFact": "During the siege of 1488, the castle garrison repelled mercenary assaults for weeks even after a great fire engulfed the entire town.",
+      "openingHours": "09:00 - 17:00 ('Zamek' Cultural Center)",
+      "address": "Castle – 1st Floor"
+    },
+    "room_02": {
+      "title": "Regional Heritage Chamber",
+      "category": "Exhibitions",
+      "shortDescription": "Museum collections and artifacts of Kożuchów's former inhabitants.",
+      "fullDescription": "The Regional Heritage Chamber preserves material culture from Kożuchów and its surroundings: historic municipal charters, traditional craft tools, relics of the town mint that struck Kożuchów heller coins, and pre-war chronicles.",
+      "funFact": "Medieval Kożuchów operated its own ducal and municipal mint that struck silver heller coins!",
+      "openingHours": "09:00 - 17:00 ('Zamek' Cultural Center)",
+      "address": "Castle – East Wing"
     }
   }
 }

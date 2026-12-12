@@ -1,0 +1,36 @@
+# .easignore
+# Lista plików pomijanych podczas wysyłania archiwum projektu do chmury EAS Build.
+# Plik .env NIE jest tutaj ignorowany (w przeciwieństwie do .gitignore),
+# dzięki czemu kontener EAS Build otrzymuje zmienne środowiskowe bez publikowania ich na GitHubie.
+
+node_modules/
+.expo/
+.git/
+dist/
+dist*/
+web-build/
+expo-env.d.ts
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.log
+.DS_Store
+Thumbs.db
+*.pem
+*.tsbuildinfo
+/ios
+/android
+
+# Notatki robocze
+Plany_Rozwoju_Roadmap.txt
+Co_Dodano.md
+Instrukcja_Instalacji_IPA.md
+.backups/

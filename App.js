@@ -1,15 +1,22 @@
 // App.js
 // Główny komponent nawigacyjny aplikacji Visit Kożuchów.
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  getStateFromPath as defaultGetStateFromPath,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 // Kontekst językowy (i18n), dostępności cyfrowej (WCAG 2.1 AA) oraz ulubionych miejsc
 import { LanguageProvider } from './src/context/LanguageContext';
 import { AccessibilityProvider, useAccessibility } from './src/context/AccessibilityContext';
 import { FavoritesProvider } from './src/context/FavoritesContext';
+import { placesService } from './src/services/placesService';
 
 // Import ekranów aplikacji
 import WelcomeScreen from './src/screens/WelcomeScreen';
@@ -20,13 +27,52 @@ import CastleDetailScreen from './src/screens/CastleDetailScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import AIChatScreen from './src/screens/AIChatScreen';
 
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
 const Stack = createNativeStackNavigator();
 
 /**
- * Wewnętrzny nawigator reagujący na dynamiczną zmianę motywu (jasny / ciemny) i kontrastu.
+ * Konfiguracja Deep Linking (visitkozuchow:// oraz https://visit-kozuchow.pl)
+ * pozwalająca systemowej kamerze telefonu otwierać bezpośrednio kartę zabytku z tabliczki QR.
+ */
+const linking = {
+  prefixes: ['visitkozuchow://', 'https://visit-kozuchow.pl', 'https://www.visit-kozuchow.pl'],
+  config: {
+    screens: {
+      Welcome: 'welcome',
+      Explore: 'explore',
+      Map: 'map',
+      QRScanner: 'qr',
+      CastleDetail: 'place/:placeId',
+      Settings: 'settings',
+      AIChat: 'chat',
+    },
+  },
+  getStateFromPath(path, options) {
+    const foundPlace = placesService.resolvePlaceFromStringSync(path);
+    if (foundPlace) {
+      return {
+        routes: [
+          { name: 'Explore' },
+          {
+            name: 'CastleDetail',
+            params: {
+              placeId: foundPlace.id,
+              placeData: foundPlace,
+            },
+          },
+        ],
+      };
+    }
+    return defaultGetStateFromPath(path, options);
+  },
+};
+
+/**
+ * Wewnętrzny nawigator reagujący na dynamiczną zmianę motywu, kontrastu oraz redukcji ruchu.
  */
 function AppNavigator() {
-  const { isDarkMode, colors } = useAccessibility();
+  const { isDarkMode, colors, reduceMotion } = useAccessibility();
 
   return (
     <>
@@ -34,27 +80,27 @@ function AppNavigator() {
         style={isDarkMode ? 'light' : 'dark'}
         backgroundColor={colors.backgroundLight}
       />
-      <NavigationContainer>
+      <NavigationContainer linking={linking}>
         <Stack.Navigator
           initialRouteName="Welcome"
           screenOptions={{
             headerShown: false,
-            animation: 'slide_from_right',
+            animation: reduceMotion ? 'none' : 'slide_from_right',
             contentStyle: { backgroundColor: colors.backgroundLight },
           }}
         >
-          {/* Ekran powitalny / animowany splash */}
+          {/* Ekran powitalny */}
           <Stack.Screen
             name="Welcome"
             component={WelcomeScreen}
-            options={{ animation: 'fade' }}
+            options={{ animation: reduceMotion ? 'none' : 'fade' }}
           />
 
           {/* Główny katalog zabytków i rekomendacji */}
           <Stack.Screen
             name="Explore"
             component={ExploreScreen}
-            options={{ animation: 'fade' }}
+            options={{ animation: reduceMotion ? 'none' : 'fade' }}
           />
 
           {/* Interaktywna mapa miasta z lokalizacją GPS */}
@@ -67,7 +113,7 @@ function AppNavigator() {
           <Stack.Screen
             name="QRScanner"
             component={QRScannerScreen}
-            options={{ animation: 'fade_from_bottom' }}
+            options={{ animation: reduceMotion ? 'none' : 'fade_from_bottom' }}
           />
 
           {/* Uniwersalna karta szczegółów zabytku lub sali */}
@@ -87,7 +133,7 @@ function AppNavigator() {
             name="AIChat"
             component={AIChatScreen}
             options={{
-              animation: 'slide_from_bottom',
+              animation: reduceMotion ? 'none' : 'slide_from_bottom',
             }}
           />
         </Stack.Navigator>
@@ -97,9 +143,21 @@ function AppNavigator() {
 }
 
 /**
- * Główny komponent aplikacji konfigurujący dostawców kontekstu.
+ * Główny komponent aplikacji ładujący czcionkę ikon Ionicons i konfigurujący dostawców kontekstu.
  */
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts(Ionicons.font);
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
+
   return (
     <SafeAreaProvider>
       <LanguageProvider>

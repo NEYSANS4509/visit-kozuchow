@@ -18,7 +18,7 @@ Aplikacja łączy tradycyjny przewodnik turystyczny z **inteligentnym asystentem
 | **System operacyjny iOS** | **iOS 14.0 lub nowszy** (kompatybilność z iPhone oraz iPad). |
 | **Uprawnienia systemowe** | • **Aparat (Camera):** wymagany do skanowania tabliczek z kodami QR umieszczonych na zabytkach.<br>• **Lokalizacja GPS (Fine/Coarse Location):** wymagana do wyznaczania odległości do zabytków i restauracji oraz nawigacji na mapie. |
 | **Łączność sieciowa** | **Działa w trybie hybrydowym (Offline-First):** wszystkie opisy, zdjęcia, audio i baza wiedzy działają bez dostępu do Internetu. Połączenie sieciowe wzbogaca asystenta AI o modele chmurowe Groq. |
-| **Silnik wykonawczy** | React Native / Expo SDK 52 z silnikiem **Hermes Engine** (optymalizacja pamięci RAM i natychmiastowy start). |
+| **Silnik wykonawczy** | React Native 0.88 / Expo SDK 58 z silnikiem **Hermes Engine** oraz buforowaniem grafik `expo-image` (optymalizacja pamięci RAM i natychmiastowy start). |
 
 ---
 

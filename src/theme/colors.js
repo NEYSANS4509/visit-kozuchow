@@ -5,6 +5,7 @@
  */
 export const colors = {
   primary: '#408DD4',
+  onPrimary: '#FFFFFF',
   primaryLight: '#EBF3FA',
   primaryAccessible: '#1A66A8', // Kontrast > 5.2:1 na jasnym tle (spełnia wytyczne WCAG AA)
   white: '#FFFFFF',
@@ -21,29 +22,37 @@ export const colors = {
   danger: '#EF4444',
   dangerSoft: '#FEE2E2',
   dangerText: '#DC2626',
+  aiAccent: '#2563EB', // Czysty, nowoczesny błękit dla asystenta AI (bez purpury)
 };
 
 /**
- * Nowoczesna paleta kolorystyczna dla trybu ciemnego (Dark Mode).
- * Zapewnia doskonałą czytelność (WCAG 2.1 AA), redukuje zmęczenie wzroku
- * oraz eliminuje jaskrawe białe ramki, stosując głębokie, stonowane obramowania.
+ * Prawdziwie ciemna paleta kolorystyczna (Onyx / Black Cat Dark Mode).
+ * Zbudowana na palecie głębokich czerni i grafitów:
+ * - #0E0F14: Aksamitne, głębokie tło ekranu (brak niebiesko-fioletowych zafarbów)
+ * - #242424: Eleganckie tło kart i powierzchni (surface)
+ * - #333333: Krawędzie, obramowania i linie podziału
+ * - #4A4A4A: Dyskretne ramki drugorzędne i ikony
+ * - #000000: Czysta czerń dla ekranów o wysokim kontraście i elementów multimedialnych
  */
 export const darkColors = {
-  primary: '#38BDF8', // Sky-400: świeży, wyrazisty błękit o doskonałej widoczności
-  primaryLight: '#0F2847', // Głębokie podświetlenie aktywnego elementu
+  primary: '#38BDF8', // Sky-400: świeży, wyrazisty błękit o doskonałej czytelności na czerni
+  onPrimary: '#0E0F14',
+  primaryLight: '#1A2430', // Dyskretne, ciemne tło aktywnego chipa / etykiety
   primaryAccessible: '#38BDF8',
-  white: '#1E293B', // Slate-800: wyniesione tło kart, modalnych okien i nawigacji
+  white: '#242424', // Black Cat #242424: eleganckie grafitowe tło kart, modalnych okien i nawigacji
 
-  textPrimary: '#F1F5F9', // Slate-100: wysoki kontrast tekstu
-  textSecondary: '#94A3B8', // Slate-400: elegancki tekst pomocniczy
+  textPrimary: '#F3F4F6', // Neutralna, czysta biel/szarość (brak fioletowego zafarbu)
+  textSecondary: '#A1A1AA', // Neutralny szary tekst pomocniczy
   textDark: '#FFFFFF', // Czysta biel dla nagłówków
-  textMuted: '#64748B', // Slate-500: dyskretne podpisy
+  textMuted: '#71717A', // Stonowane, czytelne podpisy
 
-  borderLight: '#26354A', // Dyskretne, ciemne linie podziału bez jaskrawych białych ramek
-  borderMuted: '#334155', // Stonowana krawędź
-  surfaceMuted: '#0F172A', // Slate-900: tło podrzędnych paneli i pól wejściowych
-  backgroundLight: '#0B0F19', // Głębokie, aksamitne tło ekranu
+  borderLight: '#333333', // Black Cat #333333: eleganckie ciemne obramowania
+  borderMuted: '#4A4A4A', // Black Cat #4A4A4A: dyskretne linie podziału
+  surfaceMuted: '#16171B', // Bardzo ciemne tło pól wyszukiwania i formularzy
+  backgroundLight: '#0E0F14', // Black Cat #0E0F14: głęboka, nasycona czerń tła
   danger: '#F87171',
-  dangerSoft: '#450A0A',
+  dangerSoft: '#381616',
   dangerText: '#FCA5A5',
+  aiAccent: '#38BDF8', // Spójny błękit lodu dla asystenta AI (eliminacja purpury)
+  highContrastBorder: '#FFFFFF',
 };

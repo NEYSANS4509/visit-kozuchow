@@ -1,40 +1,44 @@
 // src/context/FavoritesContext.js
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import * as Haptics from 'expo-haptics';
-
-const STORAGE_KEY = '@visit_kozuchow_favorites_v1';
+import {
+  STORAGE_KEYS,
+  getFavoritesSync,
+  saveFavorites,
+  migrateLegacyKeyIfNeeded,
+} from '../services/storageService';
 
 const FavoritesContext = createContext({
   favoriteIds: [],
   isFavorite: () => false,
   toggleFavorite: () => {},
+  clearFavorites: () => {},
   favoriteCount: 0,
 });
 
 /**
  * Kontekst zarządzania ulubionymi zabytkami i personalizowanym planem zwiedzania.
- * Zapewnia trwały zapis w pamięci lokalnej urządzenia (AsyncStorage offline).
+ * Zapewnia błyskawiczny synchroniczny zapis/odczyt w natywnej bazie SQLite z migracją ze starszej pamięci AsyncStorage.
  */
 export function FavoritesProvider({ children }) {
-  const [favoriteIds, setFavoriteIds] = useState([]);
+  const [favoriteIds, setFavoriteIds] = useState(() => getFavoritesSync() || []);
 
-  // Wczytanie zapisanych ulubionych przy starcie aplikacji
+  // Jednorazowa migracja starszych ulubionych z AsyncStorage (jeśli SQLite jest jeszcze puste)
   useEffect(() => {
     let isMounted = true;
-    (async () => {
+    if (getFavoritesSync() !== null) return undefined;
+
+    migrateLegacyKeyIfNeeded(STORAGE_KEYS.FAVORITES, (raw) => {
+      if (!isMounted) return;
       try {
-        const stored = await AsyncStorage.getItem(STORAGE_KEY);
-        if (stored && isMounted) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) {
-            setFavoriteIds(parsed);
-          }
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setFavoriteIds(parsed.filter((id) => typeof id === 'string'));
         }
       } catch (_e) {
-        // Cicha obsługa w przypadku braku lub uszkodzenia danych lokalnych
+        // Cicha obsługa uszkodzonych danych
       }
-    })();
+    }).catch(() => {});
 
     return () => {
       isMounted = false;
@@ -51,37 +55,39 @@ export function FavoritesProvider({ children }) {
   );
 
   // Dodanie lub usunięcie obiektu z ulubionych z haptycznym potwierdzeniem
-  const toggleFavorite = useCallback(
-    async (placeId) => {
-      if (!placeId) return;
-      try {
-        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      } catch (_e) {}
+  const toggleFavorite = useCallback(async (placeId) => {
+    if (!placeId) return;
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (_e) {}
 
-      setFavoriteIds((prev) => {
-        const next = prev.includes(placeId)
-          ? prev.filter((id) => id !== placeId)
-          : [...prev, placeId];
+    setFavoriteIds((prev) => {
+      const next = prev.includes(placeId)
+        ? prev.filter((id) => id !== placeId)
+        : [...prev, placeId];
 
-        AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
-        return next;
-      });
-    },
-    []
+      saveFavorites(next);
+      return next;
+    });
+  }, []);
+
+  const clearFavorites = useCallback(() => {
+    setFavoriteIds([]);
+    saveFavorites([]);
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      favoriteIds,
+      isFavorite,
+      toggleFavorite,
+      clearFavorites,
+      favoriteCount: favoriteIds.length,
+    }),
+    [favoriteIds, isFavorite, toggleFavorite, clearFavorites]
   );
 
-  return (
-    <FavoritesContext.Provider
-      value={{
-        favoriteIds,
-        isFavorite,
-        toggleFavorite,
-        favoriteCount: favoriteIds.length,
-      }}
-    >
-      {children}
-    </FavoritesContext.Provider>
-  );
+  return <FavoritesContext.Provider value={value}>{children}</FavoritesContext.Provider>;
 }
 
 /**

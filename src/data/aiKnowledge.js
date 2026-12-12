@@ -1,5 +1,42 @@
 // src/data/aiKnowledge.js
 import { PLACES } from './places';
+import { getDistanceMeters, formatDistance } from '../utils/geo';
+import plDict from '../i18n/pl.json';
+import enDict from '../i18n/en.json';
+import deDict from '../i18n/de.json';
+
+const DICTS = { pl: plDict, en: enDict, de: deDict };
+
+/**
+ * Formatuje liczbę metrów na czytelny ciąg tekstowy (np. "350 m" lub "1.2 km").
+ */
+export function formatMeters(meters) {
+  return formatDistance(meters) || '';
+}
+
+/**
+ * Zwraca zlokalizowane pola zabytku (tytuł, kategoria, skrócony opis, ciekawostka, sale) dla wybranego języka.
+ */
+function localizePlaceForPrompt(place, language = 'pl') {
+  const dict = DICTS[language] || plDict;
+  const tr = dict?.places?.[place.id] || {};
+  const rooms = Array.isArray(place.rooms)
+    ? place.rooms.map((r) => ({
+        ...r,
+        title: dict?.rooms?.[r.id]?.title || r.title,
+      }))
+    : [];
+
+  return {
+    ...place,
+    title: tr.title || place.title,
+    category: tr.category || place.category,
+    shortDescription: tr.shortDescription || place.shortDescription,
+    fullDescription: tr.fullDescription || place.fullDescription,
+    funFact: tr.funFact || place.funFact,
+    rooms,
+  };
+}
 
 /**
  * 1. Koordynaty lokali gastronomicznych i punktów gastronomicznych w Kożuchowie
@@ -44,58 +81,29 @@ export const RESTAURANTS = [
 ];
 
 /**
- * Oblicza odległość w metrach między dwoma punktami geograficznymi wg wzoru haversine.
- *
- * @param {number} lat1 - Szerokość geograficzna punktu 1
- * @param {number} lon1 - Długość geograficzna punktu 1
- * @param {number} lat2 - Szerokość geograficzna punktu 2
- * @param {number} lon2 - Długość geograficzna punktu 2
- * @returns {number} Zaokrąglona odległość w metrach
- */
-export function getDistanceMeters(lat1, lon1, lat2, lon2) {
-  const R = 6371e3; // Promień Ziemi w metrach
-  const φ1 = (lat1 * Math.PI) / 180;
-  const φ2 = (lat2 * Math.PI) / 180;
-  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-
-  const a =
-    Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-    Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-  return Math.round(R * c);
-}
-
-/**
- * Formatuje liczbę metrów na czytelny ciąg tekstowy (np. "350 m" lub "1.2 km").
- *
- * @param {number} meters - Odległość w metrach
- * @returns {string} Sformatowany ciąg znaków
- */
-export function formatMeters(meters) {
-  if (meters == null || isNaN(meters)) return '';
-  return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
-}
-
-/**
  * 2. Generator promptu systemowego z pełną wiedzą faktograficzną o Kożuchowie.
- * Dynamicznie wstrzykuje do kontekstu AI najbliższe zabytki i restauracje na podstawie GPS.
+ * Dynamicznie wstrzykuje do kontekstu AI zlokalizowane zabytki (PL / EN / DE) oraz odległości GPS.
  *
  * @param {object|null} userLocation - Współrzędne GPS turysty ({ latitude, longitude })
+ * @param {string} language - Kod języka ('pl' | 'en' | 'de')
  * @returns {string} Kompletna instrukcja systemowa dla modelu AI
  */
 export function generateSystemPrompt(userLocation, language = 'pl') {
-  const safePlaces = Array.isArray(PLACES) ? PLACES : [];
+  const safePlaces = (Array.isArray(PLACES) ? PLACES : []).map((p) =>
+    localizePlaceForPrompt(p, language)
+  );
 
-  // Katalog miejsc z unikalnymi identyfikatorami ID i ekspozycjami
+  // Katalog miejsc z unikalnymi identyfikatorami ID, ciekawostkami i ekspozycjami w wybranym języku
   const placesContext = safePlaces
     .map((p) => {
       const rooms =
         Array.isArray(p.rooms) && p.rooms.length > 0
-          ? ` Ekspozycje: ${p.rooms.map((r) => r.title).join(', ')}.`
+          ? ` Rooms/Exhibitions: ${p.rooms.map((r) => r.title).join(', ')}.`
           : '';
-      return `- [ID: ${p.id}] ${p.title} (${p.category}, adres: ${p.location?.address || 'Kożuchów'}). ${p.shortDescription || p.fullDescription}.${rooms}`;
+      const fact = p.funFact ? ` Fun fact: ${p.funFact}` : '';
+      return `- [ID: ${p.id}] ${p.title} (${p.category}, ${p.location?.address || 'Kożuchów'}). ${
+        p.shortDescription || p.fullDescription
+      }${fact}${rooms}`;
     })
     .join('\n');
 
@@ -104,8 +112,14 @@ export function generateSystemPrompt(userLocation, language = 'pl') {
     .map((p) => `- Jeśli mówisz o: "${p.title}" -> dopisz na samym końcu [LINK:${p.id}]`)
     .join('\n');
 
-  // Dynamiczna sekcja geolokalizacji GPS
-  let gpsSection = 'Użytkownik nie udostępnił jeszcze pozycji GPS.';
+  // Dynamiczna sekcja geolokalizacji GPS zlokalizowana pod wybrany język
+  let gpsSection =
+    language === 'en'
+      ? 'Tourist GPS coordinates are not available yet.'
+      : language === 'de'
+      ? 'GPS-Standort des Touristen ist noch nicht verfügbar.'
+      : 'Użytkownik nie udostępnił jeszcze pozycji GPS.';
+
   if (userLocation?.latitude && userLocation?.longitude) {
     const sortedFood = [...RESTAURANTS]
       .map((r) => ({
@@ -128,15 +142,37 @@ export function generateSystemPrompt(userLocation, language = 'pl') {
       }))
       .sort((a, b) => a.dist - b.dist);
 
+    const gpsHeaders =
+      language === 'en'
+        ? {
+            heading: 'CURRENT TOURIST GPS DATA (SORTED BY DISTANCE):',
+            food: 'Restaurants & food:',
+            sights: 'Monuments:',
+            rule: 'GPS RULE: If asked about closest food or closest sight, ALWAYS name item #1 with its exact distance.',
+          }
+        : language === 'de'
+        ? {
+            heading: 'AKTUELLE GPS-DATEN DES TOURISTEN (NACH ENTFERNUNG SORTIERT):',
+            food: 'Restaurants & Essen:',
+            sights: 'Sehenswürdigkeiten:',
+            rule: 'GPS-REGEL: Bei Fragen nach dem nächsten Essen oder Ziel IMMER Punkt 1 mit exakter Entfernung nennen.',
+          }
+        : {
+            heading: 'AKTUALNE DANE GPS TURYSTY (OD NAJBLIŻSZEGO OBIEKTU):',
+            food: 'Restauracje i jedzenie:',
+            sights: 'Zabytki:',
+            rule: 'ZASADA GPS: Jeśli turysta pyta "gdzie mam najbliżej zjeść" lub "jaki jest najbliższy zabytek", ZAWSZE wskazuj obiekt z pozycji 1 i podaj dokładny dystans w metrach.',
+          };
+
     gpsSection = `
-AKTUALNE DANE GPS TURYSTY (OD NAJBLIŻSZEGO OBIEKTU):
-Restauracje i jedzenie:
+${gpsHeaders.heading}
+${gpsHeaders.food}
 ${sortedFood.map((f, i) => `${i + 1}. ${f.name} (${f.address}) — ${formatMeters(f.dist)} (${f.type})`).join('\n')}
 
-Zabytki:
+${gpsHeaders.sights}
 ${sortedMonuments.map((m, i) => `${i + 1}. ${m.title} — ${formatMeters(m.dist)} (${m.address})`).join('\n')}
 
-ZASADA GPS: Jeśli turysta pyta "gdzie mam najbliżej zjeść" lub "jaki jest najbliższy zabytek", ZAWSZE wskazuj obiekt z pozycji 1 i podaj dokładny dystans w metrach.
+${gpsHeaders.rule}
 `;
   }
 
@@ -212,7 +248,7 @@ SZCZEGÓŁOWA HISTORIA I UNIKALNE CIEKAWOSTKI (UŻYWAJ ICH W ODPOWIEDZIACH):
 - Baszty: 11 baszt łupinowych (otwartych od strony miasta). Ocalała Baszta Krośnieńska (Izba Regionalna) — przetrwała, bo w XIX w. zamieniono ją na mieszkania.
 - Mury w domach: po pożarze w 1764 r. z kamieni z murów odbudowywano spalone kamienice.
 
-3. KOŚCIÓŁ PW. MĘCZEŃSTWA ŚW. JANA CHRZCICIELA:
+3. KOŚCIÓŁ PW. MATKI BOSKIEJ GROMNICZNEJ (dawniej św. Jana Chrzciciela):
 - XIII-wieczna świątynia z romańskimi ciosami kamiennymi.
 - Ukryta flotylla na suficie: barokowe sklepienie ozdobione sztukateriami przedstawiającymi... żaglowce i okręty morskie (unikat śródlądowy)!
 - "Głowa w murze": kamienna wczesnośredniowieczna głowa w ścianie prezbiterium (wg legendy: zamurowany murarz lub pogański bożek).
@@ -256,238 +292,218 @@ Jeśli turysta zapyta o cokolwiek spoza Kożuchowa, uprzejmie przypomnij, że je
 }
 
 /**
- * 3. Inteligentny lokalny silnik odpowiedzi awaryjnych (Offline Failsafe).
- * Uruchamia się w przypadku braku połączenia internetowego lub wyczerpania limitów API.
- * Gwarantuje, że turysta ZAWSZE otrzyma poprawną, merytoryczną odpowiedź przewodnika.
+ * Wielojęzyczne mapowanie słów kluczowych na identyfikatory zabytków (PL / EN / DE)
+ * wspomagające dynamiczne wyszukiwanie w silniku offline.
+ */
+const PLACE_KEYWORD_HINTS = {
+  place_01: ['zamek', 'zamk', 'stołp', 'loch', 'zygmunt', 'castle', 'keep', 'dungeon', 'schloss', 'burg', 'verlies', 'bergfried'],
+  place_02: ['gromniczn', 'głow', 'żaglow', 'chrzciciel', 'kośc', 'church', 'candlemas', 'sail', 'kirche', 'lichtmess', 'segelschiff'],
+  place_03: ['krośnień', 'baszt', 'bram', 'krosno', 'gate', 'crossener', 'torturm'],
+  place_04: ['mur', 'fos', 'fortyfikac', 'bastej', 'wall', 'moat', 'fortif', 'stadtmauer', 'graben', 'befestigung'],
+  place_05: ['kat', 'domek', 'executioner', 'henker'],
+  place_06: ['rynek', 'ratusz', 'piwnic', 'piw', 'market', 'town hall', 'cellar', 'markt', 'rathaus', 'keller'],
+  place_07: ['lapidari', 'nagrob', 'cmentarz', 'epitafi', 'cemet', 'grave', 'tomb', 'friedhof', 'grab'],
+  place_08: ['portyk', 'portal', 'park', 'maimon', 'kalckreuth', 'herm', 'portico', 'portikus'],
+  place_09: ['klasztorn', 'fasad', 'piotr', 'paweł', 'facade', 'peter', 'paul', 'fassade'],
+  place_10: ['duch', 'szpital', 'sieciow', 'holy spirit', 'hospital', 'heiliggeist'],
+  place_11: ['ewangelick', 'łask', 'protestant', 'evangelisch', 'gnadenkirche'],
+  place_12: ['ciśnień', 'wodociąg', 'intze', 'water tower', 'wasserturm'],
+};
+
+/**
+ * 3. Inteligentny, dynamiczny lokalny silnik odpowiedzi awaryjnych (Offline Failsafe).
+ * Obsługuje wszystkie 12 obiektów oraz sale muzealne we wszystkich językach (PL / EN / DE)
+ * wraz z dynamicznym obliczaniem najbliższej restauracji i zabytku z GPS.
  *
  * @param {string} userText - Zapytanie turysty
  * @param {object|null} userLocation - Współrzędne GPS turysty
+ * @param {string} [language='pl'] - Język odpowiedzi ('pl' | 'en' | 'de')
  * @returns {string} Precyzyjna odpowiedź przewodnika
  */
 export function generateOfflineFallbackResponse(userText, userLocation, language = 'pl') {
+  const lang = DICTS[language] ? language : 'pl';
+  const localizedPlaces = (Array.isArray(PLACES) ? PLACES : []).map((p) =>
+    localizePlaceForPrompt(p, lang)
+  );
+
   if (!userText || !userText.trim()) {
-    if (language === 'en') {
-      return 'How can I assist you during your visit to Kożuchów? Feel free to ask about the castle, medieval walls, lapidarium, or where to dine!';
+    if (lang === 'en') {
+      return 'How can I assist you during your visit to Kożuchów? Feel free to ask about any monument, walking route, or where to dine!';
     }
-    if (language === 'de') {
-      return 'Wie kann ich Ihnen beim Besuch von Kożuchów helfen? Fragen Sie nach dem Schloss, der Stadtmauer oder Restaurants!';
+    if (lang === 'de') {
+      return 'Wie kann ich Ihnen beim Besuch von Kożuchów helfen? Fragen Sie nach Sehenswürdigkeiten, Routen oder Restaurants!';
     }
-    return 'W czym mogę Ci pomóc podczas zwiedzania Kożuchowa? Zapytaj o zamek, mury, lapidarium lub gdzie zjeść obiad!';
+    return 'W czym mogę Ci pomóc podczas zwiedzania Kożuchowa? Zapytaj o dowolny zabytek, trasę spaceru lub gdzie zjeść obiad!';
   }
 
   const query = userText.toLowerCase().trim();
 
-  // 1. Odpowiedzi awaryjne w języku angielskim (English fallback engine)
-  if (language === 'en') {
-    if (query.includes('route') || query.includes('trail') || query.includes('walk') || query.includes('tour') || query.includes('plan')) {
-      return 'Here is a recommended walking tour of Kożuchów (approx. 1.5h): Piast Castle → Defensive Walls & Moat → Krosno Gate Tower → Town Hall & Market Square. [ROUTE:place_01,place_04,place_03,place_06]';
-    }
-    if (query.includes('eat') || query.includes('food') || query.includes('dinner') || query.includes('lunch') || query.includes('restaurant') || query.includes('pizza') || query.includes('kebab')) {
-      return 'In the center of Kożuchów, I recommend Rycerska Restaurant and Pizzeria Ciao Ciao at Market Square 19, or Nasir Kebab & Burger at 32 22 Lipca Street.';
-    }
-    if (query.includes('castle') || query.includes('tower') || query.includes('keep') || query.includes('dungeon')) {
-      return 'Kożuchów Castle is a 13th-century Piast stronghold built on stilts in marshland. Its greatest mystery is a cylindrical stone keep with starvation dungeons completely enclosed within the building! [LINK:place_01]';
-    }
-    if (query.includes('wall') || query.includes('moat') || query.includes('fortif')) {
-      return 'The 14th-century medieval defensive walls in Kożuchów are exceptional in Europe – over 90% of the 1,000-meter stone-and-brick circuit survives with a scenic park in the former moat. [LINK:place_04]';
-    }
-    if (query.includes('church') || query.includes('gromniczn')) {
-      return 'The Church of Our Lady of Candlemas is a 13th-century temple featuring a stone head in the chancel wall and a ceiling decorated with sailing ships! [LINK:place_02]';
-    }
-    if (query.includes('lapidar') || query.includes('cemet') || query.includes('grave')) {
-      return 'The Sepulchral Art Lapidarium is a 17th-century former Protestant cemetery with nearly 200 historic tombstones displaying intricate vanitas symbolism. [LINK:place_07]';
-    }
-    return 'In Kożuchów, you should visit the Piast Castle, the medieval defensive walls with moat, the Sepulchral Lapidarium, and the historic Market Square. Feel free to ask about any site! [LINK:place_01][LINK:place_04][LINK:place_07][LINK:place_08][LINK:place_06]';
-  }
-
-  // 2. Odpowiedzi awaryjne w języku niemieckim (German fallback engine)
-  if (language === 'de') {
-    if (query.includes('route') || query.includes('weg') || query.includes('tour') || query.includes('plan') || query.includes('rundgang') || query.includes('spazier')) {
-      return 'Hier ist ein empfehlenswerter Rundgang durch Kożuchów (ca. 1,5 Std.): Piastenschloss → Stadtmauer & Graben → Crossener Torturm → Marktplatz & Rathaus. [ROUTE:place_01,place_04,place_03,place_06]';
-    }
-    if (query.includes('essen') || query.includes('mittag') || query.includes('restaurant') || query.includes('pizza') || query.includes('kebab') || query.includes('speis')) {
-      return 'Im Stadtzentrum empfehle ich das Restaurant Rycerska und die Pizzeria Ciao Ciao am Marktplatz 19 sowie Nasir Kebab & Burger in der 22 Lipca Str. 32.';
-    }
-    if (query.includes('schloss') || query.includes('burg') || query.includes('turm') || query.includes('verlies') || query.includes('bergfried')) {
-      return 'Das Schloss in Kożuchów ist eine piastische Wehranlage aus dem 13. Jahrhundert. Die größte Besonderheit ist der zylindrische Bergfried mit Hungerverlies, der vollständig im Inneren verborgen liegt! [LINK:place_01]';
-    }
-    if (query.includes('mauer') || query.includes('stadtmauer') || query.includes('graben') || query.includes('befestigung')) {
-      return 'Die mittelalterliche Stadtmauer von Kożuchów aus dem 14. Jahrhundert ist zu über 90 Prozent erhalten – eine der vollständigsten Stadtbefestigungen in ganz Mitteleuropa. [LINK:place_04]';
-    }
-    if (query.includes('kirche') || query.includes('lichtmess')) {
-      return 'Die Pfarrkirche Mariä Lichtmess stammt aus dem 13. Jahrhundert und birgt ein barockes Gewölbe mit maritimen Segelschiffen sowie den geheimnisvollen Steinkopf in der Mauer! [LINK:place_02]';
-    }
-    if (query.includes('lapidar') || query.includes('friedhof') || query.includes('grab')) {
-      return 'Das Lapidarium der Grabmalkunst ist ein ehemaliger evangelischer Friedhof von 1634 mit fast 200 kunstvollen Grabplatten und Vanitas-Symbolen. [LINK:place_07]';
-    }
-    return 'In Kożuchów lohnt sich ein Besuch des Piastenschlosses, der mittelalterlichen Stadtmauer, des Lapidariums der Grabmalkunst und des historischen Marktplatzes. [LINK:place_01][LINK:place_04][LINK:place_07][LINK:place_08][LINK:place_06]';
-  }
-
-  // 3. Odpowiedzi awaryjne w języku polskim (Polish fallback engine)
-  // 0. Pytania o planowanie trasy / szlak turystyczny / spacer
+  // 1. Zapytania o trasę / plan zwiedzania / spacer
   if (
-    query.includes('tras') ||
-    query.includes('szlak') ||
-    query.includes('spacer') ||
-    query.includes('wycieczk') ||
-    query.includes('plan')
+    /tras|szlak|spacer|wycieczk|plan|route|trail|walk|tour|weg|rundgang|spazier/.test(query)
   ) {
-    if (
-      query.includes('2') ||
-      query.includes('dwie') ||
-      query.includes('dwu') ||
-      query.includes('dłuższa')
-    ) {
-      return 'Oto optymalna 2-godzinna trasa po Kożuchowie: Zamek Piastowski → Mury obronne i fosa → Baszta Krośnieńska → Lapidarium rzeźby nagrobnej → Barokowy portyk w Parku Miejskim → Rynek z Ratuszem. Poznasz najważniejsze militaria oraz unikalną architekturę nagrobną. [ROUTE:place_01,place_04,place_03,place_07,place_08,place_06]';
+    const isLong = /2|dwie|dwu|dłuż|long|läng|full|cał|all/.test(query);
+    const isShort = /1|krótk|szybk|godzin|short|quick|kurz/.test(query);
+
+    const routeIds = isLong
+      ? ['place_01', 'place_04', 'place_03', 'place_07', 'place_08', 'place_06']
+      : isShort
+      ? ['place_01', 'place_04', 'place_03', 'place_06']
+      : ['place_01', 'place_04', 'place_03', 'place_09', 'place_06'];
+
+    const titles = routeIds
+      .map((id) => localizedPlaces.find((p) => p.id === id)?.title)
+      .filter(Boolean)
+      .join(' → ');
+
+    if (lang === 'en') {
+      const duration = isLong ? '2h' : isShort ? '1h' : '1.5h';
+      return `Here is a recommended ${duration} walking tour of Kożuchów: ${titles}. [ROUTE:${routeIds.join(',')}]`;
     }
-    if (
-      query.includes('1') ||
-      query.includes('krótk') ||
-      query.includes('szybki') ||
-      query.includes('godzin')
-    ) {
-      return 'Na szybki 1-godzinny spacer polecam klasyczny szlak: Zamek Kożuchów → Mury obronne i fosa → Baszta Krośnieńska → Rynek z Ratuszem. To zwarta pętla ukazująca kluczowe symbole średniowiecznego miasta. [ROUTE:place_01,place_04,place_03,place_06]';
+    if (lang === 'de') {
+      const duration = isLong ? '2 Std.' : isShort ? '1 Std.' : '1,5 Std.';
+      return `Hier ist ein empfehlenswerter Rundgang (${duration}) durch Kożuchów: ${titles}. [ROUTE:${routeIds.join(',')}]`;
     }
-    return 'Polecam sprawdzoną trasę spacerową po Kożuchowie (ok. 1.5h): Zamek Piastowski → Mury obronne → Baszta Krośnieńska → Zabytkowa fasada ul. Klasztornej → Rynek i Ratusz. [ROUTE:place_01,place_04,place_03,place_09,place_06]';
+    const duration = isLong ? '2-godzinna' : isShort ? '1-godzinny' : '1,5-godzinna';
+    return `Polecam sprawdzoną trasę po Kożuchowie (${duration}): ${titles}. [ROUTE:${routeIds.join(',')}]`;
   }
 
-  // 1. Pytania o gastronomię / restauracje
+  // 2. Zapytania o gastronomię i restauracje (z użyciem GPS w każdym z 3 języków)
   if (
-    query.includes('zje') ||
-    query.includes('obiad') ||
-    query.includes('pizza') ||
-    query.includes('kebab') ||
-    query.includes('restaurac') ||
-    query.includes('kolacj') ||
-    query.includes('kawiarn') ||
-    query.includes('jedzen')
+    /zje|obiad|pizza|kebab|restaurac|kolacj|kawiarn|jedzen|eat|food|dinner|lunch|restaurant|cafe|essen|mittag|speis|hunger|głod/.test(
+      query
+    )
   ) {
     if (userLocation?.latitude && userLocation?.longitude) {
       const sortedFood = [...RESTAURANTS]
         .map((r) => ({
           ...r,
-          dist: getDistanceMeters(userLocation.latitude, userLocation.longitude, r.latitude, r.longitude),
+          dist: getDistanceMeters(
+            userLocation.latitude,
+            userLocation.longitude,
+            r.latitude,
+            r.longitude
+          ),
         }))
         .sort((a, b) => a.dist - b.dist);
 
       const first = sortedFood[0];
       const second = sortedFood[1];
+      if (lang === 'en') {
+        return `The closest restaurant to your GPS location is ${first.name} (${first.address}, ~${formatMeters(first.dist)} away), followed by ${second.name} (${formatMeters(second.dist)}).`;
+      }
+      if (lang === 'de') {
+        return `Am nächsten zu Ihrem GPS-Standort liegt ${first.name} (${first.address}, ca. ${formatMeters(first.dist)} entfernt), dicht gefolgt von ${second.name} (${formatMeters(second.dist)}).`;
+      }
       return `Najbliżej na posiłek masz do: ${first.name} (${first.address}, ok. ${formatMeters(first.dist)} stąd). Serwuje: ${first.type}. Drugą opcją w pobliżu jest ${second.name} (${formatMeters(second.dist)}).`;
     }
 
-    return 'W centrum Kożuchowa polecam Restaurację Rycerską oraz Pizzerię Ciao Ciao przy Rynku 19, a także Nasir Kebab & Burger przy ul. 22 Lipca 32. Wszystkie lokale znajdują się w odległości krótkiego spaceru od rynku.';
+    if (lang === 'en') {
+      return 'In the center of Kożuchów, I recommend Rycerska Restaurant and Pizzeria Ciao Ciao at Market Square 19, or Nasir Kebab & Burger at 32 22 Lipca Street.';
+    }
+    if (lang === 'de') {
+      return 'Im Stadtzentrum empfehle ich das Restaurant Rycerska und die Pizzeria Ciao Ciao am Marktplatz 19 sowie Nasir Kebab & Burger in der 22 Lipca Str. 32.';
+    }
+    return 'W centrum Kożuchowa polecam Restaurację Rycerską oraz Pizzerię Ciao Ciao przy Rynku 19, a także Nasir Kebab & Burger przy ul. 22 Lipca 32.';
   }
 
-  // 2. Pytania o Zamek / wieżę / lochy / Zygmunta Starego
+  // 3. Zapytanie o najbliższy zabytek względem GPS
   if (
-    query.includes('zamek') ||
-    query.includes('zamk') ||
-    query.includes('stołp') ||
-    query.includes('loch') ||
-    query.includes('zygmunt')
+    userLocation?.latitude &&
+    userLocation?.longitude &&
+    /najbliż|w pobliż|blisko|nearest|closest|nearby|near me|nächst|in der nähe/.test(query)
   ) {
-    return 'Zamek w Kożuchowie to XIII-wieczna piastowska warownia wybudowana na bagnach na drewnianych palach. Jego największą tajemnicą jest XIV-wieczna cylindryczna wieża (stołp) z lochami głodowymi, która w XVII wieku została całkowicie obudowana skrzydłem i stoi schowana wewnątrz obiektu! Rezydował tu królewicz Zygmunt Jagiellończyk. [LINK:place_01]';
+    const nearest = localizedPlaces
+      .filter((p) => p.location?.latitude && p.location?.longitude)
+      .map((p) => ({
+        ...p,
+        dist: getDistanceMeters(
+          userLocation.latitude,
+          userLocation.longitude,
+          p.location.latitude,
+          p.location.longitude
+        ),
+      }))
+      .sort((a, b) => a.dist - b.dist)[0];
+
+    if (nearest) {
+      if (lang === 'en') {
+        return `The closest monument to you is ${nearest.title} (~${formatMeters(nearest.dist)} away, ${nearest.location?.address}). ${nearest.shortDescription} [LINK:${nearest.id}]`;
+      }
+      if (lang === 'de') {
+        return `Das nächste Denkmal ist ${nearest.title} (ca. ${formatMeters(nearest.dist)} entfernt, ${nearest.location?.address}). ${nearest.shortDescription} [LINK:${nearest.id}]`;
+      }
+      return `Najbliższy zabytek od Twojej pozycji to ${nearest.title} (ok. ${formatMeters(nearest.dist)}, ${nearest.location?.address}). ${nearest.shortDescription} [LINK:${nearest.id}]`;
+    }
   }
 
-  // 3. Kościół parafialny / głowa w murze / żaglowce
-  if (
-    query.includes('gromniczn') ||
-    query.includes('głow') ||
-    query.includes('żaglow') ||
-    query.includes('chrzciciel')
-  ) {
-    return 'Kościół pw. Matki Boskiej Gromnicznej to XIII-wieczna świątynia kryjąca dwie niezwykłe zagadki: kamienną wczesnośredniowieczną „Głowę w murze” w prezbiterium oraz barokowe sklepienie ozdobione sztukateriami przedstawiającymi morskie okręty żaglowe. [LINK:place_02]';
+  // 4. Dynamiczne dopasowanie wśród wszystkich 12 zabytków i sal wewnętrznych
+  const tokens = query
+    .split(/[\s,.;:!?()]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3);
+
+  let bestPlace = null;
+  let bestScore = 0;
+
+  for (const place of localizedPlaces) {
+    let score = 0;
+    const hints = PLACE_KEYWORD_HINTS[place.id] || [];
+    for (const hint of hints) {
+      if (query.includes(hint)) {
+        score += 5;
+      }
+    }
+
+    const haystack = [
+      place.title,
+      place.shortDescription,
+      place.funFact,
+      place.location?.address,
+      ...(place.rooms || []).map((r) => `${r.title} ${r.shortDescription}`),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    for (const tok of tokens) {
+      if (haystack.includes(tok)) {
+        score += tok.length >= 5 ? 2 : 1;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestPlace = place;
+    }
   }
 
-  // 4. Mury obronne / fosa / fortyfikacje
-  if (
-    query.includes('mur') ||
-    query.includes('fos') ||
-    query.includes('fortyfikac') ||
-    query.includes('bastej')
-  ) {
-    return 'Średniowieczne mury obronne w Kożuchowie z XIV wieku to unikat w skali europejskiej – zachowały niemal pełny pierścień kamienno-ceglany o obwodzie ponad 1000 metrów. Dawna, sucha fosa została przekształcona w zielony park spacerowy wzdłuż wałów obronnych. [LINK:place_04]';
+  if (bestPlace && bestScore >= 2) {
+    const factSuffix = bestPlace.funFact ? ` ${bestPlace.funFact}` : '';
+    const distInfo =
+      userLocation?.latitude &&
+      userLocation?.longitude &&
+      bestPlace.location?.latitude &&
+      bestPlace.location?.longitude
+        ? ` (~${formatMeters(
+            getDistanceMeters(
+              userLocation.latitude,
+              userLocation.longitude,
+              bestPlace.location.latitude,
+              bestPlace.location.longitude
+            )
+          )})`
+        : '';
+
+    return `${bestPlace.title}${distInfo}: ${bestPlace.shortDescription}${factSuffix} [LINK:${bestPlace.id}]`;
   }
 
-  // 5. Baszta Krośnieńska
-  if (query.includes('krośnień')) {
-    return 'Baszta Krośnieńska to jedyna ocalała wieża bramna spośród trzech niegdyś strzegących Kożuchowa, wzniesiona w XIV wieku o wysokości ponad 20 metrów. Przetrwała dzięki zaadaptowaniu jej w XIX wieku na mieszkania, a dziś mieści ekspozycję Izby Regionalnej. [LINK:place_03]';
+  // 5. Domyślna rekomendacja turystyczna (PL / EN / DE)
+  if (lang === 'en') {
+    return 'In Kożuchów, you should visit the Piast Castle, the medieval defensive walls with moat, the Sepulchral Lapidarium, and the historic Market Square. Feel free to ask about any site! [LINK:place_01][LINK:place_04][LINK:place_07][LINK:place_08][LINK:place_06]';
   }
-
-  // 6. Domek kata
-  if (query.includes('kat') || query.includes('domek')) {
-    return 'Domek kata to dawna średniowieczna baszta czatownicza wkomponowana w linię południowo-zachodnich murów. Według tradycji miejskiej zamieszkiwał ją miejski kat, który ze względu na swój zawód musiał rezydować na skraju grodu. [LINK:place_05]';
+  if (lang === 'de') {
+    return 'In Kożuchów lohnt sich ein Besuch des Piastenschlosses, der mittelalterlichen Stadtmauer, des Lapidariums der Grabmalkunst und des historischen Marktplatzes. [LINK:place_01][LINK:place_04][LINK:place_07][LINK:place_08][LINK:place_06]';
   }
-
-  // 7. Rynek i Ratusz / piwnice
-  if (
-    query.includes('rynek') ||
-    query.includes('ratusz') ||
-    query.includes('piwnic') ||
-    query.includes('piw')
-  ) {
-    return 'Kożuchowski Rynek posiada idealny XIII-wieczny szachownicowy układ ulic. W centrum stoi Ratusz łączący elementy gotyckie z neoklasycyzmem, a pod rynkiem i kamienicami rozciągają się wielokondygnacyjne piwnice, w których leżakowało dawne kożuchowskie piwo. [LINK:place_06]';
-  }
-
-  // 8. Lapidarium
-  if (
-    query.includes('lapidari') ||
-    query.includes('nagrob') ||
-    query.includes('cmentarz') ||
-    query.includes('epitafi')
-  ) {
-    return 'Lapidarium rzeźby nagrobnej przy ul. 1 Maja to unikatowy w skali Polski XVII-wieczny dawny cmentarz ewangelicki z niemal 200 zabytkowymi płytami nagrobnymi z XVI–XIX w. Wyróżnia się kunsztowną symboliką wanitatywną (klepsydry, czaszki, Chronos). [LINK:place_07]';
-  }
-
-  // 9. Barokowy portyk i Park Miejski
-  if (
-    query.includes('portyk') ||
-    query.includes('portal') ||
-    query.includes('park') ||
-    query.includes('maimon') ||
-    query.includes('kalckreuth') ||
-    query.includes('herm')
-  ) {
-    return 'Barokowy portyk filarowy w Parku Miejskim to ocalała część pałacu rodziny von Kalckreuth z 1780 roku z rzeźbami czterech herm. W otaczającym parku dworskim stoi pomnik filozofa Salomona Maimona oraz liczne wiekowe pomniki przyrody. [LINK:place_08]';
-  }
-
-  // 10. Zabytkowa fasada przy ul. Klasztornej
-  if (
-    query.includes('klasztorn') ||
-    query.includes('fasad') ||
-    query.includes('piotr') ||
-    query.includes('paweł')
-  ) {
-    return 'Zabytkowa fasada przy ul. Klasztornej to XVIII-wieczna ściana frontowa dawnej kamienicy, ozdobiona pięknymi stiukowymi płaskorzeźbami św. Piotra z kluczami i św. Pawła z mieczem oraz muszlowymi aureolami. [LINK:place_09]';
-  }
-
-  // 11. Kościół pw. Św. Ducha
-  if (
-    query.includes('duch') ||
-    query.includes('szpital') ||
-    query.includes('sieciow')
-  ) {
-    return 'Kościół pw. Św. Ducha przy ul. 1 Maja to XIV-wieczna gotycka świątynia szpitalna – jedyny zachowany ślad średniowiecznego szpitalnictwa w regionie, kryjący późnogotyckie sklepienie sieciowe w prezbiterium. [LINK:place_10]';
-  }
-
-  // 12. Wieża kościoła ewangelickiego
-  if (
-    query.includes('ewangelick') ||
-    query.includes('łask') ||
-    query.includes('plac ewangelicki')
-  ) {
-    return 'Wieża kościoła ewangelickiego na Placu Ewangelickim z 1826 roku to pamiątka po dawnym ewangelickim Kościele Łaski z lat 1709–1710, wzniesionym po ugodzie altransztadzkiej. [LINK:place_11]';
-  }
-
-  // 13. Wieża ciśnień
-  if (
-    query.includes('ciśnień') ||
-    query.includes('wodociąg') ||
-    query.includes('intze')
-  ) {
-    return 'Kożuchowska wieża ciśnień z 1908 roku to 39-metrowy zabytek techniki wzniesiony na najwyższym wzgórzu miasta (112 m n.p.m.) w stylu neogotycko-secesyjnym ze stalowym zbiornikiem typu Intze. [LINK:place_12]';
-  }
-
-  // 14. Domyślna rekomendacja turystyczna
   return 'W Kożuchowie warto zobaczyć Zamek Piastowski, mury obronne z fosą, Lapidarium rzeźby nagrobnej, barokowy portyk w parku oraz zabytkowy Rynek. Zapytaj o dowolny z tych obiektów! [LINK:place_01][LINK:place_04][LINK:place_07][LINK:place_08][LINK:place_06]';
 }

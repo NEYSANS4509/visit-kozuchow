@@ -15,8 +15,25 @@ module.exports = ({ config }) => {
     process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
     '';
 
+  const groqApiKey =
+    process.env.EXPO_PUBLIC_GROQ_API_KEY ||
+    process.env.GROQ_API_KEY ||
+    '';
+
+  const aiProxyUrl =
+    process.env.EXPO_PUBLIC_AI_PROXY_URL ||
+    process.env.AI_PROXY_URL ||
+    '';
+
   return {
     ...config,
+    ios: {
+      ...config.ios,
+      config: {
+        ...config.ios?.config,
+        ...(googleMapsApiKey ? { googleMapsApiKey } : {}),
+      },
+    },
     android: {
       ...config.android,
       config: {
@@ -25,6 +42,11 @@ module.exports = ({ config }) => {
           apiKey: googleMapsApiKey,
         },
       },
+    },
+    extra: {
+      ...config.extra,
+      groqApiKey,
+      aiProxyUrl,
     },
   };
 };

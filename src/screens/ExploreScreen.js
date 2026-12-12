@@ -1,5 +1,5 @@
 // src/screens/ExploreScreen.js
-import React, { useState, useMemo, useCallback, memo } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, memo } from 'react';
 import {
   View,
   Text,
@@ -7,22 +7,30 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  FlatList,
   Platform,
-  Image,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
+import { Image } from 'expo-image';
+import * as Haptics from 'expo-haptics';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
 import { PLACES } from '../data/places';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useScaledStyles } from '../hooks/useScale';
 import { getImageSource } from '../utils/imageSource';
-import LegalModal from '../components/LegalModal';
+import {
+  getDistanceMeters,
+  formatDistance,
+  getCategoryIconName,
+  getCachedUserLocation,
+  resolveFastUserLocation,
+  optimizeRouteOrderByGps,
+} from '../utils/geo';
 import CalmPressable from '../components/CalmPressable';
 import FadeInView from '../components/FadeInView';
-import { DARK_MAP_STYLE } from '../theme/mapStyles';
+import BottomNavBar from '../components/BottomNavBar';
 import { useFavorites } from '../context/FavoritesContext';
 
 /**
@@ -36,11 +44,29 @@ const KOZUCHOW_REGION = {
 };
 
 /**
+ * Definicje filtrów kategorii w katalogu głównym (zgodne z kanonicznym categoryId).
+ */
+const CATEGORY_FILTERS = [
+  { id: 'all', icon: 'apps-outline', i18nKey: 'explore.categories.all' },
+  { id: 'favorites', icon: 'bookmark-outline', i18nKey: 'explore.favorites' },
+  { id: 'monuments', icon: 'business-outline', i18nKey: 'explore.categories.monuments' },
+  { id: 'architecture', icon: 'library-outline', i18nKey: 'explore.categories.architecture' },
+  { id: 'memorials', icon: 'flower-outline', i18nKey: 'explore.categories.memorials' },
+  { id: 'nature', icon: 'leaf-outline', i18nKey: 'explore.categories.nature' },
+];
+
+/**
  * Zoptymalizowany komponent pojedynczej karty zabytku (React.memo).
- * Eliminuje nadmiarowe przerenderowania kart przy wpisywaniu tekstu w wyszukiwarce.
+ * Wykorzystuje natywne buforowanie pamięci i dysku (expo-image) oraz prezentuje
+ * żywy dystans GPS, szacowany czas zwiedzania i dostępność architektoniczną.
  */
 const PlaceCardItem = memo(function PlaceCardItem({
   item,
+  distanceText,
+  minutesLabel,
+  wheelchairLabel,
+  openCardHint,
+  favoriteA11yLabel,
   onPress,
   isFav,
   onToggleFavorite,
@@ -51,45 +77,89 @@ const PlaceCardItem = memo(function PlaceCardItem({
   getScaledFontSize,
   styles,
 }) {
+  const hcBorderColor = colors.highContrastBorder || colors.borderLight;
+
   return (
     <CalmPressable
       style={[
         styles.placeCard,
         { backgroundColor: colors.white, borderColor: colors.borderLight },
-        highContrast && styles.highContrastCard,
+        highContrast && [styles.highContrastCard, { borderColor: hcBorderColor }],
       ]}
       onPress={() => onPress(item.id)}
       accessible={true}
       accessibilityRole="button"
-      accessibilityLabel={`Obiekt: ${item.title}, kategoria: ${item.category}, adres: ${item.location?.address || 'Kożuchów'}. Dotknij, aby przejść do szczegółów.`}
-      accessibilityHint="Przenosi do karty zabytku z audioprzewodnikiem i galerią"
+      accessibilityLabel={`${item.title}, ${item.category}, ${item.location?.address || 'Kożuchów'}${
+        distanceText ? `, ${distanceText}` : ''
+      }${item.isWheelchairAccessible ? `, ${wheelchairLabel}` : ''}.`}
+      accessibilityHint={openCardHint}
     >
       <View style={styles.cardImageWrapper}>
         <Image
           source={getImageSource(item.imageUri)}
           style={styles.cardImage}
-          resizeMode="cover"
+          contentFit="cover"
+          transition={200}
+          cachePolicy="memory-disk"
           accessible={true}
           accessibilityRole="image"
-          accessibilityLabel={`Zdjęcie obiektu: ${item.title}`}
+          accessibilityLabel={item.title}
         />
+
+        {/* Górny lewy znacznik czasu zwiedzania i dostępności */}
+        {item.visitDurationMin ? (
+          <View style={styles.cardDurationBadge} pointerEvents="none">
+            <Ionicons name="time-outline" size={11 * scale} color="#FFFFFF" />
+            <Text
+              style={[
+                styles.cardOverlayBadgeText,
+                { fontSize: getScaledFontSize(10 * scale) },
+              ]}
+              allowFontScaling={true}
+            >
+              {item.visitDurationMin} {minutesLabel}
+            </Text>
+            {item.isWheelchairAccessible && (
+              <Ionicons
+                name="accessibility"
+                size={11 * scale}
+                color="#38BDF8"
+                style={{ marginLeft: 2 * scale }}
+              />
+            )}
+          </View>
+        ) : null}
+
+        {/* Dolny lewy znacznik odległości GPS w czasie rzeczywistym */}
+        {distanceText ? (
+          <View style={styles.cardDistanceBadge} pointerEvents="none">
+            <Ionicons name="navigate" size={10 * scale} color="#38BDF8" />
+            <Text
+              style={[
+                styles.cardOverlayBadgeText,
+                { fontSize: getScaledFontSize(10 * scale) },
+              ]}
+              allowFontScaling={true}
+            >
+              {distanceText}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Przycisk dodawania/usuwania z ulubionych */}
         <CalmPressable
           style={[
             styles.cardBookmark,
             isFav && {
               backgroundColor: colorBlindMode ? '#0284C7' : '#D97706',
             },
-            highContrast && styles.highContrastSmallBorder,
+            highContrast && [styles.highContrastSmallBorder, { borderColor: hcBorderColor }],
           ]}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           onPress={() => onToggleFavorite(item.id)}
           accessible={true}
           accessibilityRole="button"
-          accessibilityLabel={
-            isFav
-              ? `Usuń ${item.title} z ulubionych`
-              : `Dodaj ${item.title} do ulubionych`
-          }
+          accessibilityLabel={favoriteA11yLabel}
           accessibilityState={{ selected: isFav }}
         >
           <Ionicons
@@ -103,8 +173,18 @@ const PlaceCardItem = memo(function PlaceCardItem({
       <View style={styles.cardContent}>
         <Text
           style={[
+            styles.cardCategoryLabel,
+            { color: colors.primaryAccessible, fontSize: getScaledFontSize(10 * scale) },
+          ]}
+          numberOfLines={1}
+          allowFontScaling={true}
+        >
+          {item.category}
+        </Text>
+        <Text
+          style={[
             styles.cardTitle,
-            { color: colors.textDark, fontSize: getScaledFontSize(16 * scale) },
+            { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
           ]}
           numberOfLines={2}
           allowFontScaling={true}
@@ -127,11 +207,139 @@ const PlaceCardItem = memo(function PlaceCardItem({
 });
 
 /**
+ * Kompaktowa karta wiersza dla widoku listy pionowej w katalogu głównym.
+ */
+const PlaceListRowItem = memo(function PlaceListRowItem({
+  item,
+  distanceText,
+  minutesLabel,
+  openCardHint,
+  favoriteA11yLabel,
+  onPress,
+  isFav,
+  onToggleFavorite,
+  scale,
+  colors,
+  highContrast,
+  colorBlindMode,
+  getScaledFontSize,
+  styles,
+}) {
+  const hcBorderColor = colors.highContrastBorder || colors.borderLight;
+
+  return (
+    <CalmPressable
+      style={[
+        styles.listRowCard,
+        { backgroundColor: colors.white, borderColor: colors.borderLight },
+        highContrast && [styles.highContrastCard, { borderColor: hcBorderColor }],
+      ]}
+      targetScale={0.985}
+      onPress={() => onPress(item.id)}
+      accessible={true}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.title}, ${item.category}, ${item.location?.address || 'Kożuchów'}${
+        distanceText ? `, ${distanceText}` : ''
+      }.`}
+      accessibilityHint={openCardHint}
+    >
+      <Image
+        source={getImageSource(item.imageUri)}
+        style={styles.listRowImage}
+        contentFit="cover"
+        transition={200}
+        cachePolicy="memory-disk"
+        accessible={true}
+        accessibilityRole="image"
+        accessibilityLabel={item.title}
+      />
+
+      <View style={styles.listRowBody}>
+        <Text
+          style={[
+            styles.cardCategoryLabel,
+            { color: colors.primaryAccessible, fontSize: getScaledFontSize(10 * scale) },
+          ]}
+          numberOfLines={1}
+          allowFontScaling={true}
+        >
+          {item.category}
+        </Text>
+        <Text
+          style={[
+            styles.listRowTitle,
+            { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
+          ]}
+          numberOfLines={2}
+          allowFontScaling={true}
+        >
+          {item.title}
+        </Text>
+        <View style={styles.listRowMeta}>
+          <Text
+            style={[
+              styles.cardSubtitle,
+              { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale), flexShrink: 1 },
+            ]}
+            numberOfLines={1}
+            allowFontScaling={true}
+          >
+            {item.location?.address}
+          </Text>
+          {distanceText ? (
+            <Text
+              style={[
+                styles.listRowMetaHighlight,
+                { color: colors.primaryAccessible, fontSize: getScaledFontSize(11 * scale) },
+              ]}
+              allowFontScaling={true}
+            >
+              • {distanceText}
+            </Text>
+          ) : item.visitDurationMin ? (
+            <Text
+              style={[
+                styles.listRowMetaHighlight,
+                { color: colors.textMuted, fontSize: getScaledFontSize(11 * scale) },
+              ]}
+              allowFontScaling={true}
+            >
+              • {item.visitDurationMin} {minutesLabel}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+
+      <CalmPressable
+        style={[
+          styles.listRowBookmark,
+          { backgroundColor: isFav ? (colorBlindMode ? '#0284C7' : '#D97706') : colors.surfaceMuted },
+          highContrast && [styles.highContrastSmallBorder, { borderColor: hcBorderColor }],
+        ]}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        onPress={() => onToggleFavorite(item.id)}
+        accessible={true}
+        accessibilityRole="button"
+        accessibilityLabel={favoriteA11yLabel}
+        accessibilityState={{ selected: isFav }}
+      >
+        <Ionicons
+          name={isFav ? 'bookmark' : 'bookmark-outline'}
+          size={17 * scale}
+          color={isFav ? '#FFFFFF' : colors.textDark}
+        />
+      </CalmPressable>
+    </CalmPressable>
+  );
+});
+
+/**
  * Główny ekran katalogowy i pulpit turystyczny (ExploreScreen).
  * Spełnia standardy dostępności WCAG 2.1 (AA):
  * - Minimalny rozmiar dotyku każdego elementu (Touch Target >= 48x48 dp)
  * - Pełne wsparcie dla czytników ekranu (TalkBack / VoiceOver)
- * - Dynamiczne skalowanie fontów i obsługa trybu wysokiego kontrastu oraz trybu dla daltonistów.
+ * - Dynamiczne skalowanie fontów, wysoki kontrast, tryb dla daltonistów,
+ *   pełne filtrowanie po kategoriach oraz sortowanie wg odległości GPS.
  *
  * @param {object} navigation - Obiekt nawigacji React Navigation
  */
@@ -142,26 +350,131 @@ export default function ExploreScreen({ navigation }) {
   const { t, translatePlace } = useLanguage();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [legalModalVisible, setLegalModalVisible] = useState(false);
-  const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'favorites'
+  const [activeFilter, setActiveFilter] = useState('all');
+  const [sortByNearest, setSortByNearest] = useState(false);
+  const [viewMode, setViewMode] = useState('carousel'); // 'carousel' | 'list'
+  const [userCoords, setUserCoords] = useState(() => getCachedUserLocation());
+  const [isMapReady, setIsMapReady] = useState(false);
 
   const { isFavorite, toggleFavorite, favoriteCount } = useFavorites();
 
-  // Dynamiczne filtrowanie przetłumaczonych obiektów po tytule, adresie i kategorii
+  useEffect(() => {
+    let isMounted = true;
+    let idleId = null;
+    let timeoutId = null;
+
+    if (typeof globalThis.requestIdleCallback === 'function') {
+      idleId = globalThis.requestIdleCallback(
+        () => {
+          if (isMounted) setIsMapReady(true);
+        },
+        { timeout: 300 }
+      );
+    } else {
+      timeoutId = setTimeout(() => {
+        if (isMounted) setIsMapReady(true);
+      }, 180);
+    }
+
+    return () => {
+      isMounted = false;
+      if (idleId !== null && typeof globalThis.cancelIdleCallback === 'function') {
+        globalThis.cancelIdleCallback(idleId);
+      }
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+    };
+  }, []);
+
+  // Szybkie pobranie pozycji GPS (natychmiastowy odczyt z cache / ostatniej znanej lokalizacji OS)
+  const fetchUserLocation = useCallback(async (askPermission = false) => {
+    const result = await resolveFastUserLocation({
+      askPermission,
+      onLocation: (coords) => setUserCoords(coords),
+    });
+    return result.granted;
+  }, []);
+
+  useEffect(() => {
+    fetchUserLocation(false);
+  }, [fetchUserLocation]);
+
+  // Przełączenie sortowania "Najbliżej mnie" (z pobraniem uprawnień GPS w razie potrzeby)
+  const handleToggleSortNearest = useCallback(async () => {
+    Haptics.selectionAsync().catch(() => {});
+    if (!sortByNearest && !userCoords) {
+      await fetchUserLocation(true);
+    }
+    setSortByNearest((prev) => !prev);
+  }, [sortByNearest, userCoords, fetchUserLocation]);
+
+  // Mapa odległości w metrach od aktualnej pozycji turysty do każdego obiektu
+  const distanceMap = useMemo(() => {
+    if (!userCoords) return {};
+    const map = {};
+    PLACES.forEach((p) => {
+      if (p.location?.latitude && p.location?.longitude) {
+        map[p.id] = getDistanceMeters(
+          userCoords.latitude,
+          userCoords.longitude,
+          p.location.latitude,
+          p.location.longitude
+        );
+      }
+    });
+    return map;
+  }, [userCoords]);
+
+  // Liczniki obiektów w poszczególnych kategoriach
+  const categoryCounts = useMemo(() => {
+    const counts = {
+      all: PLACES.length,
+      favorites: favoriteCount,
+      monuments: 0,
+      architecture: 0,
+      memorials: 0,
+      nature: 0,
+    };
+    PLACES.forEach((p) => {
+      if (p.categoryId && counts[p.categoryId] !== undefined) {
+        counts[p.categoryId] += 1;
+      }
+    });
+    return counts;
+  }, [favoriteCount]);
+
+  // Dynamiczne filtrowanie i sortowanie przetłumaczonych obiektów
   const filteredPlaces = useMemo(() => {
     let list = PLACES.map((p) => translatePlace(p));
+
     if (activeFilter === 'favorites') {
       list = list.filter((p) => isFavorite(p.id));
+    } else if (activeFilter !== 'all') {
+      list = list.filter((p) => p.categoryId === activeFilter);
     }
-    if (!searchQuery.trim()) return list;
-    const q = searchQuery.toLowerCase().trim();
-    return list.filter(
-      (p) =>
-        p.title?.toLowerCase().includes(q) ||
-        p.category?.toLowerCase().includes(q) ||
-        p.location?.address?.toLowerCase().includes(q)
-    );
-  }, [searchQuery, activeFilter, isFavorite, translatePlace]);
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter(
+        (p) =>
+          p.title?.toLowerCase().includes(q) ||
+          p.category?.toLowerCase().includes(q) ||
+          p.shortDescription?.toLowerCase().includes(q) ||
+          p.location?.address?.toLowerCase().includes(q)
+      );
+    }
+
+    if (sortByNearest && userCoords) {
+      list = [...list].sort((a, b) => {
+        const distA = distanceMap[a.id] ?? Number.MAX_SAFE_INTEGER;
+        const distB = distanceMap[b.id] ?? Number.MAX_SAFE_INTEGER;
+        return distA - distB;
+      });
+    }
+
+    return list;
+  }, [searchQuery, activeFilter, isFavorite, translatePlace, sortByNearest, userCoords, distanceMap]);
 
   // Stabilna referencja do nawigacji do karty zabytku
   const handleCardPress = useCallback(
@@ -171,36 +484,143 @@ export default function ExploreScreen({ navigation }) {
     [navigation]
   );
 
-  // Zoptymalizowana funkcja renderowania pojedynczego elementu listy FlatList
+  // Szybkie wyznaczenie zoptymalizowanej trasy spacerowej ze wszystkich ulubionych zabytków
+  const handleBuildFavoritesRoute = useCallback(() => {
+    const favoriteRouteIds = optimizeRouteOrderByGps(
+      filteredPlaces.map((p) => p.id),
+      userCoords
+    );
+    if (favoriteRouteIds.length < 2) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    navigation.navigate('Map', {
+      routePlaces: favoriteRouteIds,
+      optimizeByGps: true,
+      initialPlaceId: null,
+      focusTimestamp: Date.now(),
+    });
+  }, [filteredPlaces, userCoords, navigation]);
+
+  const minutesLabel = t('explore.minutes');
+  const wheelchairLabel = t('explore.wheelchair');
+  const openCardHint = t('explore.openCardHint');
+  const hcBorderColor = colors.highContrastBorder || colors.borderLight;
+
+  // Zoptymalizowana funkcja renderowania pojedynczego elementu karuzeli FlashList
   const renderPlaceCard = useCallback(
-    ({ item }) => (
-      <PlaceCardItem
-        item={item}
-        onPress={handleCardPress}
-        isFav={isFavorite(item.id)}
-        onToggleFavorite={toggleFavorite}
-        scale={scale}
-        colors={colors}
-        highContrast={highContrast}
-        colorBlindMode={colorBlindMode}
-        getScaledFontSize={getScaledFontSize}
-        styles={styles}
-      />
-    ),
-    [handleCardPress, isFavorite, toggleFavorite, scale, colors, highContrast, colorBlindMode, getScaledFontSize, styles]
+    ({ item }) => {
+      const fav = isFavorite(item.id);
+      return (
+        <PlaceCardItem
+          item={item}
+          distanceText={distanceMap[item.id] != null ? formatDistance(distanceMap[item.id]) : null}
+          minutesLabel={minutesLabel}
+          wheelchairLabel={wheelchairLabel}
+          openCardHint={openCardHint}
+          favoriteA11yLabel={
+            fav
+              ? t('explore.removeFavorite', { title: item.title })
+              : t('explore.addFavorite', { title: item.title })
+          }
+          onPress={handleCardPress}
+          isFav={fav}
+          onToggleFavorite={toggleFavorite}
+          scale={scale}
+          colors={colors}
+          highContrast={highContrast}
+          colorBlindMode={colorBlindMode}
+          getScaledFontSize={getScaledFontSize}
+          styles={styles}
+        />
+      );
+    },
+    [
+      distanceMap,
+      minutesLabel,
+      wheelchairLabel,
+      openCardHint,
+      t,
+      handleCardPress,
+      isFavorite,
+      toggleFavorite,
+      scale,
+      colors,
+      highContrast,
+      colorBlindMode,
+      getScaledFontSize,
+      styles,
+    ]
+  );
+
+  // Zoptymalizowana funkcja renderowania pojedynczego wiersza pionowego FlashList
+  const renderPlaceRow = useCallback(
+    ({ item }) => {
+      const fav = isFavorite(item.id);
+      return (
+        <PlaceListRowItem
+          item={item}
+          distanceText={distanceMap[item.id] != null ? formatDistance(distanceMap[item.id]) : null}
+          minutesLabel={minutesLabel}
+          openCardHint={openCardHint}
+          favoriteA11yLabel={
+            fav
+              ? t('explore.removeFavorite', { title: item.title })
+              : t('explore.addFavorite', { title: item.title })
+          }
+          onPress={handleCardPress}
+          isFav={fav}
+          onToggleFavorite={toggleFavorite}
+          scale={scale}
+          colors={colors}
+          highContrast={highContrast}
+          colorBlindMode={colorBlindMode}
+          getScaledFontSize={getScaledFontSize}
+          styles={styles}
+        />
+      );
+    },
+    [
+      distanceMap,
+      minutesLabel,
+      openCardHint,
+      t,
+      handleCardPress,
+      isFavorite,
+      toggleFavorite,
+      scale,
+      colors,
+      highContrast,
+      colorBlindMode,
+      getScaledFontSize,
+      styles,
+    ]
   );
 
   const placeKeyExtractor = useCallback((item) => item.id, []);
 
-  // Obliczenie stałego układu wymiarów karty (szerokość 220dp + odstęp 16dp)
-  const cardItemWidth = Math.round(236 * scale);
-  const getCardItemLayout = useCallback(
-    (_data, index) => ({
-      length: cardItemWidth,
-      offset: cardItemWidth * index,
-      index,
+  const cardWidth = Math.round(220 * scale);
+  const cardGap = Math.round(16 * scale);
+  const cardItemWidth = cardWidth + cardGap;
+
+  const CarouselSeparator = useCallback(
+    () => <View style={{ width: cardGap }} />,
+    [cardGap]
+  );
+
+  const ListRowSeparator = useCallback(
+    () => <View style={{ height: 10 * scale }} />,
+    [scale]
+  );
+
+  const listExtraData = useMemo(
+    () => ({
+      distanceMap,
+      favoriteCount,
+      highContrast,
+      colorBlindMode,
+      isDarkMode,
+      scale,
     }),
-    [cardItemWidth]
+    [distanceMap, favoriteCount, highContrast, colorBlindMode, isDarkMode, scale]
   );
 
   return (
@@ -208,12 +628,17 @@ export default function ExploreScreen({ navigation }) {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: (85 + insets.bottom) * scale },
+          { paddingBottom: 85 * scale + insets.bottom },
         ]}
         showsVerticalScrollIndicator={false}
       >
         {/* 1. Nagłówek z przyciskami Ustawień i Informacji prawnych */}
-        <View style={[styles.header, highContrast && styles.highContrastBorderBottom]}>
+        <View
+          style={[
+            styles.header,
+            highContrast && [styles.highContrastBorderBottom, { borderBottomColor: hcBorderColor }],
+          ]}
+        >
           <Text
             style={[
               styles.headerTitle,
@@ -226,7 +651,7 @@ export default function ExploreScreen({ navigation }) {
           </Text>
 
           <View style={styles.headerActions}>
-            {/* Przycisk przejścia do Ustawień Dostępności */}
+            {/* Przycisk przejścia do Ustawień Dostępności i Dokumentów Prawnych */}
             <TouchableOpacity
               style={styles.iconButton}
               activeOpacity={0.7}
@@ -234,30 +659,12 @@ export default function ExploreScreen({ navigation }) {
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel="Ustawienia i ułatwienia dostępu WCAG"
-              accessibilityHint="Otwiera panel ustawień, w tym tryb wysokiego kontrastu, tryb dla daltonistów i powiększenie tekstu"
+              accessibilityLabel={t('settings.title')}
+              accessibilityHint={t('explore.openSettingsHint')}
             >
               <Ionicons
                 name="settings-outline"
                 size={24 * scale}
-                color={colors.textDark}
-              />
-            </TouchableOpacity>
-
-            {/* Przycisk informacji prawnych i regulaminu */}
-            <TouchableOpacity
-              style={styles.iconButton}
-              activeOpacity={0.7}
-              onPress={() => setLegalModalVisible(true)}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              accessible={true}
-              accessibilityRole="button"
-              accessibilityLabel="Informacje prawne, regulamin i polityka prywatności"
-              accessibilityHint="Wyświetla modal z polityką prywatności i regulaminem"
-            >
-              <Ionicons
-                name="information-circle-outline"
-                size={26 * scale}
                 color={colors.textDark}
               />
             </TouchableOpacity>
@@ -270,7 +677,7 @@ export default function ExploreScreen({ navigation }) {
             style={[
               styles.searchBar,
               { backgroundColor: colors.white, borderColor: colors.borderLight },
-              highContrast && styles.highContrastCard,
+              highContrast && [styles.highContrastCard, { borderColor: hcBorderColor }],
             ]}
           >
             <Ionicons
@@ -288,10 +695,10 @@ export default function ExploreScreen({ navigation }) {
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
+              maxLength={80}
               allowFontScaling={true}
               accessible={true}
               accessibilityLabel={t('explore.searchPlaceholder')}
-              accessibilityHint="Wpisz nazwę zabytku lub ulicy, aby przefiltrować listę"
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity
@@ -300,7 +707,7 @@ export default function ExploreScreen({ navigation }) {
                 hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                 accessible={true}
                 accessibilityRole="button"
-                accessibilityLabel="Wyczyść pole wyszukiwania"
+                accessibilityLabel={t('explore.clearSearch')}
               >
                 <Ionicons name="close-circle" size={22 * scale} color={colors.textMuted} />
               </TouchableOpacity>
@@ -308,80 +715,178 @@ export default function ExploreScreen({ navigation }) {
           </View>
         </View>
 
-        {/* Przełącznik filtrów: Wszystkie / Ulubione */}
-        <View style={styles.filterPillsRow}>
-          <CalmPressable
-            style={[
-              styles.filterPill,
-              {
-                backgroundColor: activeFilter === 'all' ? colors.primary : colors.white,
-                borderColor: activeFilter === 'all' ? 'transparent' : colors.borderLight,
-              },
-              activeFilter === 'all' && styles.filterPillActive,
-              highContrast && styles.highContrastFilterPill,
-            ]}
-            onPress={() => setActiveFilter('all')}
-            accessible={true}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeFilter === 'all' }}
-            accessibilityLabel={`${t('explore.categories.all')} (${PLACES.length})`}
-          >
-            <Text
-              style={[
-                styles.filterPillText,
-                {
-                  color: activeFilter === 'all' ? colors.white : colors.textDark,
-                  fontSize: getScaledFontSize(13 * scale),
-                },
-              ]}
-              allowFontScaling={true}
-            >
-              {t('explore.categories.all')} ({PLACES.length})
-            </Text>
-          </CalmPressable>
+        {/* 3. Przewijany pasek wszystkich filtrów kategorii (Wszystkie, Ulubione, Zabytki, Architektura, Miejsca pamięci, Parki) */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterPillsScroll}
+        >
+          {CATEGORY_FILTERS.map((cat) => {
+            const isSelected = activeFilter === cat.id;
+            const isFavFilter = cat.id === 'favorites';
+            const activeBg = isFavFilter
+              ? colorBlindMode
+                ? '#0284C7'
+                : '#D97706'
+              : colors.primary;
+            const activeFg =
+              isFavFilter && !colorBlindMode ? '#FFFFFF' : isFavFilter ? '#FFFFFF' : colors.onPrimary || '#FFFFFF';
+            const label = t(cat.i18nKey);
+            const count = categoryCounts[cat.id] ?? 0;
 
-          <CalmPressable
+            return (
+              <CalmPressable
+                key={cat.id}
+                style={[
+                  styles.filterPill,
+                  {
+                    backgroundColor: isSelected ? activeBg : colors.white,
+                    borderColor: isSelected ? 'transparent' : colors.borderLight,
+                  },
+                  isSelected && styles.filterPillActive,
+                  highContrast && [styles.highContrastFilterPill, { borderColor: hcBorderColor }],
+                ]}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setActiveFilter(cat.id);
+                }}
+                accessible={true}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={`${label} (${count})`}
+              >
+                <Ionicons
+                  name={isFavFilter && isSelected ? 'bookmark' : cat.icon}
+                  size={15 * scale}
+                  color={isSelected ? activeFg : colors.textDark}
+                />
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    {
+                      color: isSelected ? activeFg : colors.textDark,
+                      fontSize: getScaledFontSize(13 * scale),
+                    },
+                  ]}
+                  allowFontScaling={true}
+                >
+                  {label} ({count})
+                </Text>
+              </CalmPressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* Pasek licznika wyników, sortowania GPS oraz przełącznika widoku (Karuzela / Lista) */}
+        <View style={styles.listToolbarRow}>
+          <Text
             style={[
-              styles.filterPill,
-              {
-                backgroundColor:
-                  activeFilter === 'favorites'
-                    ? colorBlindMode
-                      ? '#0284C7'
-                      : '#D97706'
-                    : colors.white,
-                borderColor: activeFilter === 'favorites' ? 'transparent' : colors.borderLight,
-              },
-              activeFilter === 'favorites' && styles.filterPillActive,
-              highContrast && styles.highContrastFilterPill,
+              styles.placesCountText,
+              { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale) },
             ]}
-            onPress={() => setActiveFilter('favorites')}
-            accessible={true}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeFilter === 'favorites' }}
-            accessibilityLabel={`${t('explore.favorites')} (${favoriteCount})`}
+            allowFontScaling={true}
           >
-            <Ionicons
-              name={activeFilter === 'favorites' ? 'bookmark' : 'bookmark-outline'}
-              size={15 * scale}
-              color={activeFilter === 'favorites' ? colors.white : colors.textDark}
-            />
-            <Text
+            {t('explore.placesCount', { count: filteredPlaces.length })}
+          </Text>
+
+          <View style={styles.toolbarActions}>
+            <CalmPressable
               style={[
-                styles.filterPillText,
+                styles.sortToggleBtn,
                 {
-                  color: activeFilter === 'favorites' ? colors.white : colors.textDark,
-                  fontSize: getScaledFontSize(13 * scale),
+                  backgroundColor: sortByNearest ? colors.primaryLight : colors.white,
+                  borderColor: sortByNearest ? colors.primary : colors.borderLight,
                 },
+                highContrast && [styles.highContrastFilterPill, { borderColor: hcBorderColor }],
               ]}
-              allowFontScaling={true}
+              onPress={handleToggleSortNearest}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityState={{ selected: sortByNearest }}
+              accessibilityLabel={sortByNearest ? t('explore.sortByNearest') : t('explore.sortDefault')}
             >
-              {t('explore.favorites')} ({favoriteCount})
-            </Text>
-          </CalmPressable>
+              <Ionicons
+                name={sortByNearest ? 'navigate' : 'navigate-outline'}
+                size={14 * scale}
+                color={sortByNearest ? colors.primary : colors.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.sortToggleText,
+                  {
+                    color: sortByNearest ? colors.primary : colors.textSecondary,
+                    fontSize: getScaledFontSize(12 * scale),
+                  },
+                ]}
+                allowFontScaling={true}
+              >
+                {t('explore.sortByNearest')}
+              </Text>
+            </CalmPressable>
+
+            <CalmPressable
+              style={[
+                styles.viewToggleBtn,
+                {
+                  backgroundColor: viewMode === 'list' ? colors.primaryLight : colors.white,
+                  borderColor: viewMode === 'list' ? colors.primary : colors.borderLight,
+                },
+                highContrast && [styles.highContrastFilterPill, { borderColor: hcBorderColor }],
+              ]}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setViewMode((prev) => (prev === 'carousel' ? 'list' : 'carousel'));
+              }}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel={viewMode === 'carousel' ? t('explore.viewList') : t('explore.viewCarousel')}
+              accessibilityState={{ selected: viewMode === 'list' }}
+            >
+              <Ionicons
+                name={viewMode === 'carousel' ? 'list-outline' : 'albums-outline'}
+                size={16 * scale}
+                color={viewMode === 'list' ? colors.primary : colors.textSecondary}
+              />
+            </CalmPressable>
+          </View>
         </View>
 
-        {/* 3. Pozioma lista kart polecanych miejsc */}
+        {/* Przycisk szybkiego wyznaczenia trasy na mapie dla zakładki Ulubione */}
+        {activeFilter === 'favorites' && filteredPlaces.length >= 2 && (
+          <View style={styles.favoritesRouteCtaWrapper}>
+            <CalmPressable
+              style={[
+                styles.favoritesRouteCta,
+                {
+                  backgroundColor: colors.primaryLight,
+                  borderColor: colors.primary,
+                },
+                highContrast && [styles.highContrastCard, { borderColor: hcBorderColor }],
+              ]}
+              onPress={handleBuildFavoritesRoute}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel={t('explore.buildFavoritesRoute', { count: filteredPlaces.length })}
+            >
+              <Ionicons name="trail-sign-outline" size={18 * scale} color={colors.primaryAccessible} />
+              <Text
+                style={[
+                  styles.favoritesRouteCtaText,
+                  { color: colors.primaryAccessible, fontSize: getScaledFontSize(13 * scale) },
+                ]}
+                numberOfLines={1}
+                allowFontScaling={true}
+              >
+                {t('explore.buildFavoritesRoute', { count: filteredPlaces.length })}
+              </Text>
+              <Ionicons name="arrow-forward" size={16 * scale} color={colors.primaryAccessible} />
+            </CalmPressable>
+          </View>
+        )}
+
+        {/* 4. Pozioma lista kart zabytków */}
         {filteredPlaces.length === 0 ? (
           <View style={styles.emptyContainer} accessible={true} accessibilityRole="text">
             <Ionicons
@@ -397,11 +902,11 @@ export default function ExploreScreen({ navigation }) {
               ]}
               allowFontScaling={true}
             >
-              {activeFilter === 'favorites'
+              {activeFilter === 'favorites' && !searchQuery.trim()
                 ? t('explore.favoritesEmpty')
                 : t('explore.noResults')}
             </Text>
-            {activeFilter === 'favorites' && (
+            {activeFilter === 'favorites' && !searchQuery.trim() && (
               <Text
                 style={[
                   styles.emptySubText,
@@ -412,26 +917,59 @@ export default function ExploreScreen({ navigation }) {
                 {t('explore.favoritesEmptySub')}
               </Text>
             )}
+            {searchQuery.trim().length > 0 && (
+              <CalmPressable
+                style={[
+                  styles.clearSearchCta,
+                  { backgroundColor: colors.primaryLight, borderColor: colors.primary },
+                ]}
+                onPress={() => setSearchQuery('')}
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={t('explore.clearSearch')}
+              >
+                <Text
+                  style={[
+                    styles.clearSearchCtaText,
+                    { color: colors.primary, fontSize: getScaledFontSize(13 * scale) },
+                  ]}
+                  allowFontScaling={true}
+                >
+                  {t('explore.clearSearch')}
+                </Text>
+              </CalmPressable>
+            )}
           </View>
+        ) : viewMode === 'list' ? (
+          <FadeInView key={`list_${activeFilter}_${sortByNearest}`} duration={160}>
+            <View style={styles.verticalListContainer}>
+              {filteredPlaces.map((item, idx) => (
+                <React.Fragment key={item.id}>
+                  {idx > 0 && <ListRowSeparator />}
+                  {renderPlaceRow({ item })}
+                </React.Fragment>
+              ))}
+            </View>
+          </FadeInView>
         ) : (
-          <FadeInView key={`${searchQuery}_${filteredPlaces.length}`} duration={160}>
-            <FlatList
-              horizontal
-              data={filteredPlaces}
-              renderItem={renderPlaceCard}
-              keyExtractor={placeKeyExtractor}
-              getItemLayout={getCardItemLayout}
-              initialNumToRender={4}
-              maxToRenderPerBatch={4}
-              windowSize={3}
-              removeClippedSubviews={Platform.OS === 'android'}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.cardsScroll}
-            />
+          <FadeInView key={`${activeFilter}_${sortByNearest}`} duration={160}>
+            <View style={{ minHeight: 316 * scale }}>
+              <FlashList
+                horizontal
+                data={filteredPlaces}
+                renderItem={renderPlaceCard}
+                keyExtractor={placeKeyExtractor}
+                ItemSeparatorComponent={CarouselSeparator}
+                extraData={listExtraData}
+                drawDistance={cardItemWidth * 3}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cardsScroll}
+              />
+            </View>
           </FadeInView>
         )}
 
-        {/* 4. Nagłówek sekcji mapy */}
+        {/* 5. Nagłówek sekcji mapy */}
         <View style={styles.sectionHeader}>
           <Text
             style={[
@@ -450,7 +988,6 @@ export default function ExploreScreen({ navigation }) {
             accessible={true}
             accessibilityRole="button"
             accessibilityLabel={t('explore.mapFullScreen')}
-            accessibilityHint="Otwiera pełnoekranową mapę z pinezkami GPS"
           >
             <Text
               style={[
@@ -464,64 +1001,85 @@ export default function ExploreScreen({ navigation }) {
           </CalmPressable>
         </View>
 
-        {/* 5. Widżet podglądu mapy (min. 48x48 touch target) */}
+        {/* 6. Widżet podglądu mapy satelitarnej (zoptymalizowany trybem Lite na Androidzie) */}
         <CalmPressable
           style={[
             styles.mapCardContainer,
-            highContrast && styles.highContrastCard,
+            highContrast && [styles.highContrastCard, { borderColor: hcBorderColor }],
           ]}
           onPress={() => navigation.navigate('Map')}
           accessible={true}
           accessibilityRole="button"
-          accessibilityLabel="Podgląd mapy Kożuchowa z pinezkami zabytków. Dotknij, aby przejść do pełnej mapy z nawigacją GPS."
-          accessibilityHint="Przechodzi do ekranu interaktywnej mapy"
+          accessibilityLabel={`${t('explore.mapGpsTitle')}. ${t('explore.mapTapToOpen')}`}
         >
           <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-            <MapView
-              style={styles.embeddedMap}
-              provider={PROVIDER_DEFAULT}
-              initialRegion={KOZUCHOW_REGION}
-              mapType="hybrid"
-              userInterfaceStyle={isDarkMode ? 'dark' : 'light'}
-              showsUserLocation={false}
-              showsCompass={false}
-              toolbarEnabled={false}
-            >
-              {PLACES.map((place) => (
-                <Marker
-                  key={place.id}
-                  coordinate={{
-                    latitude: place.location.latitude,
-                    longitude: place.location.longitude,
-                  }}
-                >
-                  <View
-                    style={[
-                      styles.miniMarker,
-                      { backgroundColor: colors.primary, borderColor: isDarkMode ? colors.white : '#FFFFFF' },
-                      highContrast && styles.highContrastMarker,
-                    ]}
+            {!isMapReady ? (
+              <View
+                style={[
+                  styles.mapPlaceholder,
+                  { backgroundColor: isDarkMode ? '#16171B' : '#E2E8F0' },
+                ]}
+              >
+                <Ionicons
+                  name="map-outline"
+                  size={44 * scale}
+                  color={isDarkMode ? '#333333' : '#CBD5E1'}
+                />
+              </View>
+            ) : (
+              <MapView
+                style={styles.embeddedMap}
+                provider={PROVIDER_DEFAULT}
+                initialRegion={KOZUCHOW_REGION}
+                mapType="hybrid"
+                liteMode={Platform.OS === 'android'}
+                scrollEnabled={false}
+                zoomEnabled={false}
+                rotateEnabled={false}
+                pitchEnabled={false}
+                userInterfaceStyle={isDarkMode ? 'dark' : 'light'}
+                showsUserLocation={false}
+                showsCompass={false}
+                toolbarEnabled={false}
+              >
+                {PLACES.map((place) => (
+                  <Marker
+                    key={`${place.id}_${isDarkMode}_${highContrast}_${colorBlindMode}`}
+                    tracksViewChanges={false}
+                    coordinate={{
+                      latitude: place.location.latitude,
+                      longitude: place.location.longitude,
+                    }}
                   >
-                    <Ionicons
-                      name={
-                        place.category === 'Zabytki'
-                          ? 'business'
-                          : place.category === 'Parki i Przyroda'
-                          ? 'leaf'
-                          : place.category === 'Miejsca pamięci'
-                          ? 'flower'
-                          : 'trail-sign'
-                      }
-                      size={12 * scale}
-                      color="#FFF"
-                    />
-                  </View>
-                </Marker>
-              ))}
-            </MapView>
+                    <View
+                      style={[
+                        styles.miniMarker,
+                        {
+                          backgroundColor: colors.primary,
+                          borderColor: isDarkMode ? colors.white : '#FFFFFF',
+                        },
+                        highContrast && [styles.highContrastMarker, { borderColor: hcBorderColor }],
+                      ]}
+                    >
+                      <Ionicons
+                        name={getCategoryIconName(place.categoryId)}
+                        size={12 * scale}
+                        color={colors.onPrimary || '#FFFFFF'}
+                      />
+                    </View>
+                  </Marker>
+                ))}
+              </MapView>
+            )}
           </View>
 
-          <View style={[styles.mapInfoBar, { backgroundColor: colors.white, borderColor: colors.borderLight }]} pointerEvents="none">
+          <View
+            style={[
+              styles.mapInfoBar,
+              { backgroundColor: colors.white, borderColor: colors.borderLight },
+            ]}
+            pointerEvents="none"
+          >
             <View style={styles.mapInfoTextWrapper}>
               <Text
                 style={[
@@ -546,131 +1104,17 @@ export default function ExploreScreen({ navigation }) {
               style={[
                 styles.mapActionButton,
                 { backgroundColor: colors.primary },
-                highContrast && styles.highContrastActionButton,
+                highContrast && [styles.highContrastActionButton, { borderColor: hcBorderColor }],
               ]}
             >
-              <Ionicons name="navigate" size={18 * scale} color="#FFF" />
+              <Ionicons name="navigate" size={18 * scale} color={colors.onPrimary || '#FFFFFF'} />
             </View>
           </View>
         </CalmPressable>
       </ScrollView>
 
-      {/* 6. Dolny pasek nawigacyjny: Odkryj | Mapa | Skaner | Asystent AI (min. wysokość 48 dp) */}
-      <View
-        style={[
-          styles.bottomNav,
-          {
-            backgroundColor: colors.white,
-            borderTopColor: colors.borderLight,
-            paddingBottom: Math.max(6 * scale, insets.bottom),
-            height: 58 * scale + insets.bottom,
-          },
-          highContrast && styles.highContrastTopBorder,
-        ]}
-        accessible={true}
-        accessibilityRole="tablist"
-      >
-        <TouchableOpacity
-          style={styles.navItem}
-          activeOpacity={0.7}
-          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-          accessible={true}
-          accessibilityRole="tab"
-          accessibilityLabel={`${t('nav.explore')}, aktywna`}
-          accessibilityState={{ selected: true }}
-        >
-          <Ionicons name="home" size={24 * scale} color={colors.primary} />
-          <Text
-            style={[
-              styles.navText,
-              { color: colors.primary, fontSize: getScaledFontSize(10 * scale) },
-            ]}
-            allowFontScaling={true}
-          >
-            {t('nav.explore')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('Map')}
-          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-          accessible={true}
-          accessibilityRole="tab"
-          accessibilityLabel={`Zakładka ${t('nav.map')}`}
-          accessibilityState={{ selected: false }}
-        >
-          <Ionicons name="map-outline" size={24 * scale} color={colors.textMuted} />
-          <Text
-            style={[
-              styles.navText,
-              { color: colors.textMuted, fontSize: getScaledFontSize(10 * scale) },
-            ]}
-            allowFontScaling={true}
-          >
-            {t('nav.map')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('QRScanner')}
-          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-          accessible={true}
-          accessibilityRole="tab"
-          accessibilityLabel={`Zakładka ${t('nav.qr')}`}
-          accessibilityState={{ selected: false }}
-        >
-          <Ionicons name="qr-code-outline" size={24 * scale} color={colors.textMuted} />
-          <Text
-            style={[
-              styles.navText,
-              { color: colors.textMuted, fontSize: getScaledFontSize(10 * scale) },
-            ]}
-            allowFontScaling={true}
-          >
-            {t('nav.qr')}
-          </Text>
-        </TouchableOpacity>
-
-        {/* Przycisk otwierający ekran Asystenta AI */}
-        <TouchableOpacity
-          style={styles.navItem}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('AIChat')}
-          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-          accessible={true}
-          accessibilityRole="tab"
-          accessibilityLabel={t('chat.title')}
-          accessibilityHint="Otwiera inteligentnego przewodnika turystycznego AI"
-        >
-          <Ionicons
-            name="sparkles"
-            size={24 * scale}
-            color={colorBlindMode ? colors.primary : '#8B5CF6'}
-          />
-          <Text
-            style={[
-              styles.navText,
-              {
-                color: colorBlindMode ? colors.primary : '#8B5CF6',
-                fontSize: getScaledFontSize(10 * scale),
-              },
-            ]}
-            allowFontScaling={true}
-          >
-            {t('chat.title')}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Okna modalne */}
-      <LegalModal
-        visible={legalModalVisible}
-        onClose={() => setLegalModalVisible(false)}
-      />
+      {/* 7. Wspólny dolny pasek nawigacyjny */}
+      <BottomNavBar activeTab="Explore" navigation={navigation} />
     </SafeAreaView>
   );
 }
@@ -693,7 +1137,6 @@ const createStyles = (scale) =>
     },
     highContrastBorderBottom: {
       borderBottomWidth: 2,
-      borderBottomColor: '#000000',
     },
     headerTitle: {
       fontWeight: '800',
@@ -713,7 +1156,7 @@ const createStyles = (scale) =>
     },
     searchRow: {
       paddingHorizontal: 20 * scale,
-      marginBottom: 20 * scale,
+      marginBottom: 14 * scale,
     },
     searchBar: {
       flexDirection: 'row',
@@ -730,7 +1173,6 @@ const createStyles = (scale) =>
     },
     highContrastCard: {
       borderWidth: 2.5,
-      borderColor: '#000000',
       shadowOpacity: 0,
       elevation: 0,
     },
@@ -745,6 +1187,121 @@ const createStyles = (scale) =>
     clearSearchButton: {
       minWidth: 44 * scale,
       minHeight: 44 * scale,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    filterPillsScroll: {
+      paddingHorizontal: 20 * scale,
+      paddingBottom: 12 * scale,
+      gap: 8 * scale,
+    },
+    filterPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6 * scale,
+      paddingHorizontal: 14 * scale,
+      paddingVertical: 8 * scale,
+      borderRadius: 18 * scale,
+      minHeight: 42 * scale,
+      borderWidth: 1,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.05,
+      shadowRadius: 3,
+      elevation: 2,
+    },
+    filterPillActive: {
+      borderColor: 'transparent',
+    },
+    filterPillText: {
+      fontWeight: '700',
+    },
+    highContrastFilterPill: {
+      borderWidth: 2,
+    },
+    listToolbarRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20 * scale,
+      marginBottom: 12 * scale,
+    },
+    placesCountText: {
+      fontWeight: '600',
+      flex: 1,
+      marginRight: 10 * scale,
+    },
+    toolbarActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8 * scale,
+    },
+    sortToggleBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5 * scale,
+      paddingHorizontal: 12 * scale,
+      paddingVertical: 6 * scale,
+      minHeight: 38 * scale,
+      borderRadius: 14 * scale,
+      borderWidth: 1,
+    },
+    sortToggleText: {
+      fontWeight: '700',
+    },
+    viewToggleBtn: {
+      width: 44 * scale,
+      height: 44 * scale,
+      minWidth: 44,
+      minHeight: 44,
+      borderRadius: 14 * scale,
+      borderWidth: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    verticalListContainer: {
+      paddingHorizontal: 20 * scale,
+    },
+    listRowCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: 18 * scale,
+      borderWidth: 1,
+      padding: 10 * scale,
+      gap: 12 * scale,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.05,
+      shadowRadius: 6,
+      elevation: 2,
+    },
+    listRowImage: {
+      width: 80 * scale,
+      height: 80 * scale,
+      borderRadius: 12 * scale,
+      backgroundColor: '#16171B',
+    },
+    listRowBody: {
+      flex: 1,
+      gap: 3 * scale,
+    },
+    listRowTitle: {
+      fontWeight: '700',
+    },
+    listRowMeta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6 * scale,
+    },
+    listRowMetaHighlight: {
+      fontWeight: '700',
+    },
+    listRowBookmark: {
+      width: 44 * scale,
+      height: 44 * scale,
+      minWidth: 44,
+      minHeight: 44,
+      borderRadius: 22 * scale,
       justifyContent: 'center',
       alignItems: 'center',
     },
@@ -763,49 +1320,49 @@ const createStyles = (scale) =>
       lineHeight: 18 * scale,
       paddingHorizontal: 20 * scale,
     },
-    filterPillsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 20 * scale,
-      marginBottom: 16 * scale,
-      gap: 10 * scale,
-    },
-    filterPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6 * scale,
-      paddingHorizontal: 14 * scale,
-      paddingVertical: 8 * scale,
-      borderRadius: 18 * scale,
-      minHeight: 40 * scale,
+    clearSearchCta: {
+      marginTop: 14 * scale,
+      paddingHorizontal: 16 * scale,
+      paddingVertical: 10 * scale,
+      minHeight: 44 * scale,
+      borderRadius: 16 * scale,
       borderWidth: 1,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.05,
-      shadowRadius: 3,
-      elevation: 2,
+      justifyContent: 'center',
+      alignItems: 'center',
     },
-    filterPillActive: {
-      borderColor: 'transparent',
-    },
-    filterPillText: {
+    clearSearchCtaText: {
       fontWeight: '700',
     },
-    highContrastFilterPill: {
-      borderWidth: 2,
-      borderColor: '#000000',
+    favoritesRouteCtaWrapper: {
+      paddingHorizontal: 20 * scale,
+      marginBottom: 12 * scale,
+    },
+    favoritesRouteCta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8 * scale,
+      paddingHorizontal: 14 * scale,
+      paddingVertical: 11 * scale,
+      minHeight: 48 * scale,
+      borderRadius: 16 * scale,
+      borderWidth: 1,
+    },
+    favoritesRouteCtaText: {
+      flex: 1,
+      fontWeight: '700',
     },
     cardsScroll: {
       paddingLeft: 20 * scale,
-      paddingRight: 8 * scale,
+      paddingRight: 20 * scale,
       paddingBottom: 12 * scale,
-      gap: 16 * scale,
     },
     placeCard: {
-      width: 220 * scale,
-      height: 290 * scale,
+      width: Math.round(220 * scale),
+      minHeight: 300 * scale,
       borderRadius: 22 * scale,
       padding: 10 * scale,
+      borderWidth: 1,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.06,
@@ -815,39 +1372,77 @@ const createStyles = (scale) =>
     cardImageWrapper: {
       position: 'relative',
       width: '100%',
-      height: 190 * scale,
+      height: 185 * scale,
       borderRadius: 16 * scale,
       overflow: 'hidden',
+      backgroundColor: '#16171B',
     },
     cardImage: {
       width: '100%',
       height: '100%',
     },
+    cardDurationBadge: {
+      position: 'absolute',
+      top: 10 * scale,
+      left: 10 * scale,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4 * scale,
+      paddingHorizontal: 8 * scale,
+      paddingVertical: 4 * scale,
+      borderRadius: 10 * scale,
+      backgroundColor: 'rgba(14, 15, 20, 0.78)',
+      zIndex: 4,
+    },
+    cardDistanceBadge: {
+      position: 'absolute',
+      bottom: 8 * scale,
+      left: 10 * scale,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4 * scale,
+      paddingHorizontal: 8 * scale,
+      paddingVertical: 4 * scale,
+      borderRadius: 10 * scale,
+      backgroundColor: 'rgba(14, 15, 20, 0.85)',
+      zIndex: 4,
+    },
+    cardOverlayBadgeText: {
+      color: '#FFFFFF',
+      fontWeight: '700',
+    },
     cardBookmark: {
       position: 'absolute',
       top: 10 * scale,
       right: 10 * scale,
-      width: 36 * scale,
-      height: 36 * scale,
-      borderRadius: 18 * scale,
-      backgroundColor: 'rgba(0, 0, 0, 0.45)',
+      width: 40 * scale,
+      height: 40 * scale,
+      minWidth: 40,
+      minHeight: 40,
+      borderRadius: 20 * scale,
+      backgroundColor: 'rgba(0, 0, 0, 0.48)',
       alignItems: 'center',
       justifyContent: 'center',
       zIndex: 5,
     },
     highContrastSmallBorder: {
       borderWidth: 2,
-      borderColor: '#000000',
     },
     cardContent: {
       flex: 1,
       justifyContent: 'space-between',
-      paddingVertical: 8 * scale,
+      paddingTop: 8 * scale,
+      paddingBottom: 4 * scale,
       paddingHorizontal: 4 * scale,
+    },
+    cardCategoryLabel: {
+      fontWeight: '800',
+      textTransform: 'uppercase',
+      letterSpacing: 0.4,
     },
     cardTitle: {
       fontWeight: '700',
-      marginBottom: 2 * scale,
+      marginVertical: 2 * scale,
     },
     cardSubtitle: {
       fontWeight: '500',
@@ -857,7 +1452,7 @@ const createStyles = (scale) =>
       justifyContent: 'space-between',
       alignItems: 'center',
       paddingHorizontal: 20 * scale,
-      marginTop: 22 * scale,
+      marginTop: 18 * scale,
       marginBottom: 12 * scale,
     },
     sectionTitle: {
@@ -874,11 +1469,11 @@ const createStyles = (scale) =>
     },
     mapCardContainer: {
       marginHorizontal: 20 * scale,
-      height: 220 * scale,
+      height: 175 * scale,
       borderRadius: 22 * scale,
       overflow: 'hidden',
       position: 'relative',
-      backgroundColor: '#1E293B',
+      backgroundColor: '#16171B',
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.15,
@@ -888,6 +1483,12 @@ const createStyles = (scale) =>
     embeddedMap: {
       width: '100%',
       height: '100%',
+    },
+    mapPlaceholder: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingBottom: 42 * scale,
     },
     miniMarker: {
       width: 26 * scale,
@@ -903,7 +1504,6 @@ const createStyles = (scale) =>
       elevation: 4,
     },
     highContrastMarker: {
-      borderColor: '#000000',
       borderWidth: 3,
     },
     mapInfoBar: {
@@ -929,10 +1529,8 @@ const createStyles = (scale) =>
     },
     mapInfoTitle: {
       fontWeight: '700',
-      color: '#1C1C1E',
     },
     mapInfoSubtitle: {
-      color: '#64748B',
       fontWeight: '500',
       marginTop: 2 * scale,
     },
@@ -945,36 +1543,5 @@ const createStyles = (scale) =>
     },
     highContrastActionButton: {
       borderWidth: 2,
-      borderColor: '#000000',
-    },
-    bottomNav: {
-      position: 'absolute',
-      bottom: 0,
-      left: 0,
-      right: 0,
-      borderTopWidth: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-around',
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: -4 },
-      shadowOpacity: 0.05,
-      shadowRadius: 8,
-      elevation: 10,
-    },
-    highContrastTopBorder: {
-      borderTopWidth: 2,
-      borderTopColor: '#000000',
-    },
-    navItem: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      minHeight: 48 * scale,
-      height: '100%',
-      gap: 2 * scale,
-    },
-    navText: {
-      fontWeight: '600',
     },
   });

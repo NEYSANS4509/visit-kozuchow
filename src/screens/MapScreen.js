@@ -1,30 +1,45 @@
 // src/screens/MapScreen.js
-import React, { useState, useRef, useEffect, useMemo } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Image,
-  Dimensions,
-  Platform,
-  Modal,
-  ScrollView,
-  Share,
-} from 'react-native';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { View, Text, StyleSheet, Platform, Share } from 'react-native';
+import Animated, {
+  Easing,
+  useSharedValue,
+  useAnimatedStyle,
+  useAnimatedReaction,
+  withTiming,
+  cancelAnimation,
+} from 'react-native-reanimated';
+import { Image } from 'expo-image';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Location from 'expo-location';
+import * as Haptics from 'expo-haptics';
 import { PLACES } from '../data/places';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useScaledStyles } from '../hooks/useScale';
 import { getImageSource } from '../utils/imageSource';
+import {
+  getDistanceMeters,
+  formatDistance,
+  getBearingDegrees,
+  getCardinalDirection,
+  getCategoryIconName,
+  openExternalWalkingDirections,
+  getCachedUserLocation,
+  resolveFastUserLocation,
+  updateCachedUserLocation,
+  optimizeRouteOrderByGps,
+  calculateRouteStats,
+} from '../utils/geo';
 import CalmPressable from '../components/CalmPressable';
 import FadeInView from '../components/FadeInView';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+import BottomNavBar from '../components/BottomNavBar';
+import CompassBadge from '../components/map/CompassBadge';
+import ActiveRouteBanner from '../components/map/ActiveRouteBanner';
+import RoutePlannerModal from '../components/map/RoutePlannerModal';
 
 /**
  * Domyślne współrzędne centrum Kożuchowa (rynek / zamek).
@@ -44,87 +59,13 @@ const KOZUCHOW_COORDINATES = {
 const CAMERA_LAT_OFFSET = 0.0018;
 
 /**
- * Gotowe rekomendowane trasy turystyczne asystenta AI.
- */
-const AI_ROUTE_PRESETS = [
-  {
-    id: 'preset_1h',
-    title: 'Szybki spacer (ok. 1h)',
-    subtitle: 'Kluczowe zabytki centrum miasta',
-    durationMinutes: 60,
-    placeIds: ['place_01', 'place_04', 'place_03', 'place_06'],
-  },
-  {
-    id: 'preset_1_5h',
-    title: 'Szlak fortyfikacji i tajemnic (ok. 1.5h)',
-    subtitle: 'Zamek, mury, baszty i ukryte detale',
-    durationMinutes: 90,
-    placeIds: ['place_01', 'place_04', 'place_05', 'place_03', 'place_09'],
-  },
-  {
-    id: 'preset_2h',
-    title: 'Szlak sakralny i pamięci (ok. 2h)',
-    subtitle: 'Kościoły, lapidarium i dawne cmentarze',
-    durationMinutes: 120,
-    placeIds: ['place_02', 'place_10', 'place_07', 'place_11'],
-  },
-  {
-    id: 'preset_2_5h',
-    title: 'Wielka pętla kożuchowska (ok. 2.5h)',
-    subtitle: 'Kompleksowe zwiedzanie całego grodu',
-    durationMinutes: 150,
-    placeIds: ['place_01', 'place_04', 'place_06', 'place_08', 'place_12', 'place_07'],
-  },
-];
-
-/**
- * Oblicza dokładną odległość w metrach między dwoma punktami GPS za pomocą wzoru haversine.
- *
- * @param {number} lat1 - Szerokość punktu 1
- * @param {number} lon1 - Długość punktu 1
- * @param {number} lat2 - Szerokość punktu 2
- * @param {number} lon2 - Długość punktu 2
- * @returns {number} Dystans w metrach
- */
-function getDistanceMeters(lat1, lon1, lat2, lon2) {
-  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return 0;
-  const R = 6371e3;
-  const phi1 = (lat1 * Math.PI) / 180;
-  const phi2 = (lat2 * Math.PI) / 180;
-  const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
-  const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
-
-  const a =
-    Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
-    Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-  return R * c;
-}
-
-/**
- * Formatuje odległość na czytelny tekst w metrach lub kilometrach.
- *
- * @param {number|null} meters - Odległość w metrach
- * @returns {string|null}
- */
-function formatDistance(meters) {
-  if (meters == null || isNaN(meters)) return null;
-  if (meters < 1000) {
-    return `${Math.round(meters)} m`;
-  }
-  return `${(meters / 1000).toFixed(1)} km`;
-}
-
-/**
  * Ekran pełnoekranowej interaktywnej mapy satelitarnej miasta (MapScreen).
  * Zapewnia:
- * 1. Stały widok satelitarny z nazwami ulic (mapType="hybrid") bez zbędnych przełączników.
- * 2. Inteligentne centrowanie na obiektach (z przesunięciem ku górze ekranu, aby dolna karta nie zasłaniała zabytku).
- * 3. Przejrzysty układ: przycisk wyjścia i kreator tras w bezpiecznym flex layout (brak kolizji z bannerem przystanku).
- * 4. Pływający przycisk centrowania na pozycji GPS turysty umieszczony ergonomicznie z prawej strony.
- * 5. Kreator własnych tras i gotowe szlaki AI z numeracją punktów i linią Polyline.
- * 6. Pełną zgodność z wytycznymi WCAG 2.1 AA (strefy dotyku >= 48x48 dp, kontrast, czytniki ekranu).
+ * 1. Stały widok satelitarny z nazwami ulic (mapType="hybrid").
+ * 2. Niezależne od języka ikony kategorii pinezek (categoryId).
+ * 3. Cyfrowy kompas i azymut w czasie rzeczywistym (watchHeadingAsync + azymut geograficzny do celu).
+ * 4. Kreator własnych tras i wielojęzyczne szlaki AI z numeracją punktów i linią Polyline.
+ * 5. Zintegrowany dolny pasek nawigacyjny (BottomNavBar) oraz zgodność z WCAG 2.1 AA.
  *
  * @param {object} route - Parametry trasy ({ initialPlaceId, routePlaces })
  * @param {object} navigation - Obiekt nawigacji React Navigation
@@ -133,9 +74,12 @@ export default function MapScreen({ route, navigation }) {
   const initialPlaceId = route?.params?.initialPlaceId;
   const initialRoutePlaces = route?.params?.routePlaces;
 
+  const insets = useSafeAreaInsets();
   const { scale, styles } = useScaledStyles(createStyles);
-  const { colors, highContrast, colorBlindMode, isDarkMode, getScaledFontSize } = useAccessibility();
-  const { t, translatePlace } = useLanguage();
+  const { colors, highContrast, colorBlindMode, isDarkMode, reduceMotion, getScaledFontSize } =
+    useAccessibility();
+  const { t, language, translatePlace } = useLanguage();
+  const hcBorderColor = colors.highContrastBorder || colors.borderLight;
 
   const mapRef = useRef(null);
 
@@ -148,41 +92,62 @@ export default function MapScreen({ route, navigation }) {
   }, [initialPlaceId]);
 
   const [selectedPlace, setSelectedPlace] = useState(initialPlace);
-  const [userLocation, setUserLocation] = useState(null);
+  const [prevSelectedPlaceId, setPrevSelectedPlaceId] = useState(null);
+  const [trackMarkerChanges, setTrackMarkerChanges] = useState(false);
+  const currentSelectedIdRef = useRef(initialPlace?.id || null);
+  const [userLocation, setUserLocation] = useState(() => getCachedUserLocation());
   const [hasLocationPermission, setHasLocationPermission] = useState(false);
+  const hasSelectedClosestRef = useRef(false);
+
+  useEffect(() => {
+    const nextId = selectedPlace?.id || null;
+    const prevId = currentSelectedIdRef.current;
+    if (prevId !== nextId) {
+      setPrevSelectedPlaceId(prevId);
+      currentSelectedIdRef.current = nextId;
+      setTrackMarkerChanges(true);
+      const timer = setTimeout(() => {
+        setTrackMarkerChanges(false);
+        setPrevSelectedPlaceId(null);
+      }, 220);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [selectedPlace?.id]);
 
   // Stan tras turystycznych
   const [activeRouteIds, setActiveRouteIds] = useState([]);
   const [currentRouteStopIndex, setCurrentRouteStopIndex] = useState(0);
   const [routeModalVisible, setRouteModalVisible] = useState(false);
-  const [selectedRouteTab, setSelectedRouteTab] = useState('custom'); // 'custom' | 'presets'
-  const [draftCustomIds, setDraftCustomIds] = useState([]);
 
-  // Obsługa parametrów przekazanych do mapy (wybrany zabytek lub trasa z AI / eksploratora)
+  // Obsługa parametrów przekazanych do mapy (wybrany zabytek lub trasa z AI / katalogu)
   useEffect(() => {
     const routePlacesParam = route?.params?.routePlaces;
     const initialPlaceIdParam = route?.params?.initialPlaceId;
 
     if (Array.isArray(routePlacesParam) && routePlacesParam.length > 0) {
-      setActiveRouteIds(routePlacesParam);
-      setDraftCustomIds(routePlacesParam);
+      const normalizedIds = route?.params?.optimizeByGps
+        ? optimizeRouteOrderByGps(routePlacesParam, userLocation || getCachedUserLocation())
+        : routePlacesParam;
+
+      setActiveRouteIds(normalizedIds);
       setCurrentRouteStopIndex(0);
 
-      const firstTarget = PLACES.find((p) => p.id === routePlacesParam[0]);
+      const firstTarget = PLACES.find((p) => p.id === normalizedIds[0]);
       if (firstTarget?.location?.latitude && firstTarget?.location?.longitude) {
         setSelectedPlace(firstTarget);
       }
 
       const timer = setTimeout(() => {
-        const coords = routePlacesParam
+        const coords = normalizedIds
           .map((id) => PLACES.find((p) => p.id === id))
           .filter((p) => p?.location?.latitude && p?.location?.longitude)
           .map((p) => ({ latitude: p.location.latitude, longitude: p.location.longitude }));
 
         if (coords.length > 1 && mapRef.current?.fitToCoordinates) {
           mapRef.current.fitToCoordinates(coords, {
-            edgePadding: { top: 120, right: 60, bottom: 220, left: 60 },
-            animated: true,
+            edgePadding: { top: 130, right: 60, bottom: 260, left: 60 },
+            animated: !reduceMotion,
           });
         } else if (firstTarget?.location) {
           mapRef.current?.animateToRegion(
@@ -192,7 +157,7 @@ export default function MapScreen({ route, navigation }) {
               latitudeDelta: 0.008,
               longitudeDelta: 0.008,
             },
-            500
+            reduceMotion ? 0 : 500
           );
         }
       }, 350);
@@ -209,69 +174,109 @@ export default function MapScreen({ route, navigation }) {
               latitudeDelta: 0.006,
               longitudeDelta: 0.006,
             },
-            500
+            reduceMotion ? 0 : 500
           );
         }, 350);
         return () => clearTimeout(timer);
       }
     }
-  }, [route?.params?.initialPlaceId, route?.params?.routePlaces, route?.params?.focusTimestamp]);
+  }, [route?.params?.initialPlaceId, route?.params?.routePlaces, route?.params?.focusTimestamp, reduceMotion]);
 
-  // Sprawdzenie i pobranie lokalizacji GPS turysty
-  useEffect(() => {
-    let isMounted = true;
+  // Aktywne śledzenie GPS i kompasu wyłącznie wtedy, gdy ekran mapy jest na pierwszym planie (oszczędność baterii i CPU)
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      let positionSub = null;
+      let headingSub = null;
 
-    (async () => {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (!isMounted) return;
+      const selectClosestIfNeeded = (coords) => {
+        if (
+          hasSelectedClosestRef.current ||
+          initialPlaceId ||
+          (initialRoutePlaces && initialRoutePlaces.length > 0)
+        ) {
+          return;
+        }
+        hasSelectedClosestRef.current = true;
 
-        if (status === 'granted') {
-          setHasLocationPermission(true);
-          const location = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
+        let closest = PLACES[0];
+        let minDistance = Infinity;
+        PLACES.forEach((place) => {
+          if (place.location?.latitude && place.location?.longitude) {
+            const dist = getDistanceMeters(
+              coords.latitude,
+              coords.longitude,
+              place.location.latitude,
+              place.location.longitude
+            );
+            if (dist != null && dist < minDistance) {
+              minDistance = dist;
+              closest = place;
+            }
+          }
+        });
+        setSelectedPlace(closest);
+      };
+
+      (async () => {
+        try {
+          const { granted } = await resolveFastUserLocation({
+            askPermission: true,
+            onLocation: (coords) => {
+              if (!isActive) return;
+              setHasLocationPermission(true);
+              setUserLocation(coords);
+              selectClosestIfNeeded(coords);
+            },
           });
 
-          if (!isMounted) return;
+          if (!isActive || !granted) return;
 
-          const userCoords = {
-            latitude: location.coords.latitude,
-            longitude: location.coords.longitude,
-          };
-          setUserLocation(userCoords);
-
-          // Jeśli brak wskazanego z góry miejsca, wybieramy najbliższy obiekt
-          if (!initialPlaceId && (!initialRoutePlaces || initialRoutePlaces.length === 0)) {
-            let closest = PLACES[0];
-            let minDistance = Infinity;
-
-            PLACES.forEach((place) => {
-              if (place.location?.latitude && place.location?.longitude) {
-                const dist = getDistanceMeters(
-                  userCoords.latitude,
-                  userCoords.longitude,
-                  place.location.latitude,
-                  place.location.longitude
-                );
-                if (dist < minDistance) {
-                  minDistance = dist;
-                  closest = place;
-                }
+          // Bieżąca aktualizacja pozycji podczas spaceru (co 6 metrów)
+          positionSub = await Location.watchPositionAsync(
+            {
+              accuracy: Location.Accuracy.Balanced,
+              distanceInterval: 6,
+            },
+            (loc) => {
+              if (isActive && loc?.coords) {
+                const coords = {
+                  latitude: loc.coords.latitude,
+                  longitude: loc.coords.longitude,
+                };
+                updateCachedUserLocation(coords);
+                setUserLocation(coords);
               }
-            });
+            }
+          );
 
-            setSelectedPlace(closest);
-          }
+          // Bieżący odczyt kompasu z zapisem bezpośrednio do SharedValue (zero re-renderów MapScreen przy obrocie)
+          headingSub = await Location.watchHeadingAsync((headingObj) => {
+            if (!isActive || !headingObj) return;
+            const deg =
+              headingObj.trueHeading >= 0 ? headingObj.trueHeading : headingObj.magHeading;
+            if (typeof deg === 'number' && !isNaN(deg)) {
+              const rounded = Math.round(deg) % 360;
+              const prev = userHeadingSV.value;
+              const rawDiff = prev < 0 ? 360 : Math.abs(rounded - prev);
+              const angularDiff = Math.min(rawDiff, 360 - rawDiff);
+              if (prev < 0 || angularDiff >= 4) {
+                userHeadingSV.value = rounded;
+              }
+            }
+          });
+        } catch (_err) {
+          // Cicha obsługa w przypadku braku uprawnień lub niedostępności czujnika w emulatorze
         }
-      } catch (_err) {
-        // Cicha obsługa w przypadku braku uprawnień lub niedostępności GPS
-      }
-    })();
+      })();
 
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+      return () => {
+        isActive = false;
+        if (positionSub) positionSub.remove();
+        if (headingSub) headingSub.remove();
+      };
+    }, [initialPlaceId, initialRoutePlaces])
+  );
 
   // Obiekty aktywnej trasy w kolejności przystanków z dynamicznym tłumaczeniem
   const activeRoutePlaces = useMemo(() => {
@@ -289,39 +294,13 @@ export default function MapScreen({ route, navigation }) {
     }));
   }, [activeRoutePlaces]);
 
-  // Obliczenie statystyk trasy (łączny dystans i szacowany czas marszu)
-  const calculateRouteStats = (ids) => {
-    const placesList = ids
-      .map((id) => PLACES.find((p) => p.id === id))
-      .filter((p) => Boolean(p && p.location?.latitude && p.location?.longitude));
-
-    if (placesList.length === 0) return { distanceMeters: 0, estimatedMinutes: 0 };
-
-    let totalMeters = 0;
-    for (let i = 0; i < placesList.length - 1; i++) {
-      totalMeters += getDistanceMeters(
-        placesList[i].location.latitude,
-        placesList[i].location.longitude,
-        placesList[i + 1].location.latitude,
-        placesList[i + 1].location.longitude
-      );
-    }
-
-    const walkMinutes = Math.round((totalMeters / 1000) * 12);
-    const sightMinutes = placesList.length * 15;
-    return {
-      distanceMeters: totalMeters,
-      estimatedMinutes: Math.max(15, walkMinutes + sightMinutes),
-    };
-  };
-
   const activeRouteStats = useMemo(() => {
     return calculateRouteStats(activeRouteIds);
   }, [activeRouteIds]);
 
-  const draftRouteStats = useMemo(() => {
-    return calculateRouteStats(draftCustomIds);
-  }, [draftCustomIds]);
+  const handleCloseRouteModal = useCallback(() => {
+    setRouteModalVisible(false);
+  }, []);
 
   // Wycentrowanie mapy na lokalizacji użytkownika (lub prośba o uprawnienia)
   const handleRecenter = async () => {
@@ -345,7 +324,7 @@ export default function MapScreen({ route, navigation }) {
               latitudeDelta: 0.008,
               longitudeDelta: 0.008,
             },
-            500
+            reduceMotion ? 0 : 500
           );
           return;
         }
@@ -362,10 +341,9 @@ export default function MapScreen({ route, navigation }) {
           latitudeDelta: 0.008,
           longitudeDelta: 0.008,
         },
-        500
+        reduceMotion ? 0 : 500
       );
     } else if (mapRef.current) {
-      // W przypadku braku sygnału GPS centrujemy na rynku Kożuchowa
       mapRef.current.animateToRegion(
         {
           latitude: KOZUCHOW_COORDINATES.latitude - CAMERA_LAT_OFFSET,
@@ -373,7 +351,7 @@ export default function MapScreen({ route, navigation }) {
           latitudeDelta: KOZUCHOW_COORDINATES.latitudeDelta,
           longitudeDelta: KOZUCHOW_COORDINATES.longitudeDelta,
         },
-        500
+        reduceMotion ? 0 : 500
       );
     }
   };
@@ -390,13 +368,34 @@ export default function MapScreen({ route, navigation }) {
           latitudeDelta: 0.006,
           longitudeDelta: 0.006,
         },
-        400
+        reduceMotion ? 0 : 400
       );
     }
   };
 
-  // Przejście do kolejnego przystanku na trasie (również z bezpiecznym przesunięciem)
-  const handleNextRouteStop = () => {
+  // Cofnięcie do poprzedniego przystanku na aktywnej trasie
+  const handlePrevRouteStop = useCallback(() => {
+    if (activeRoutePlaces.length === 0) return;
+    const prevIdx =
+      (currentRouteStopIndex - 1 + activeRoutePlaces.length) % activeRoutePlaces.length;
+    setCurrentRouteStopIndex(prevIdx);
+    const prevPlace = activeRoutePlaces[prevIdx];
+    if (prevPlace) {
+      setSelectedPlace(prevPlace);
+      mapRef.current?.animateToRegion(
+        {
+          latitude: prevPlace.location.latitude - CAMERA_LAT_OFFSET,
+          longitude: prevPlace.location.longitude,
+          latitudeDelta: 0.006,
+          longitudeDelta: 0.006,
+        },
+        reduceMotion ? 0 : 500
+      );
+    }
+  }, [activeRoutePlaces, currentRouteStopIndex, reduceMotion]);
+
+  // Przejście do kolejnego przystanku na trasie
+  const handleNextRouteStop = useCallback(() => {
     if (activeRoutePlaces.length === 0) return;
     const nextIdx = (currentRouteStopIndex + 1) % activeRoutePlaces.length;
     setCurrentRouteStopIndex(nextIdx);
@@ -410,65 +409,65 @@ export default function MapScreen({ route, navigation }) {
           latitudeDelta: 0.006,
           longitudeDelta: 0.006,
         },
-        500
+        reduceMotion ? 0 : 500
       );
     }
-  };
+  }, [activeRoutePlaces, currentRouteStopIndex, reduceMotion]);
 
   // Zakończenie aktywnej trasy turystycznej
-  const handleEndRoute = () => {
+  const handleEndRoute = useCallback(() => {
     setActiveRouteIds([]);
     setCurrentRouteStopIndex(0);
-  };
+  }, []);
 
-  // Udostępnienie wyznaczonej trasy turystycznej przez natywny moduł Share
-  const handleShareActiveRoute = async () => {
+  // Wielojęzyczne udostępnienie wyznaczonej trasy turystycznej przez natywny moduł Share
+  const handleShareActiveRoute = useCallback(async () => {
     if (activeRoutePlaces.length === 0) return;
     try {
       const stops = activeRoutePlaces
         .map((p, idx) => `${idx + 1}. ${p.title} (${p.location?.address || 'Kożuchów'})`)
         .join('\n');
-      const distText = formatDistance(activeRouteStats.distanceMeters) || '';
-      const shareMsg = `🗺️ Szlak turystyczny po Kożuchowie (${activeRoutePlaces.length} punktów, dystans ${distText}):\n\n${stops}\n\nAplikacja Visit Kożuchów`;
+      const distText = formatDistance(activeRouteStats.distanceMeters) || '0 m';
+      const header = t('map.shareRouteHeader', {
+        count: activeRoutePlaces.length,
+        dist: distText,
+      });
+      const shareMsg = `🗺️ ${header}\n\n${stops}\n\n${t('common.appName')}`;
       await Share.share({
-        title: 'Szlak po Kożuchowie',
+        title: t('map.shareRouteTitle'),
         message: shareMsg,
       });
     } catch (_e) {}
-  };
+  }, [activeRoutePlaces, activeRouteStats.distanceMeters, t]);
 
-  // Dodanie / usunięcie zabytku w roboczym kreatorze trasy
-  const togglePlaceInDraft = (placeId) => {
-    setDraftCustomIds((prev) => {
-      if (prev.includes(placeId)) {
-        return prev.filter((id) => id !== placeId);
+  // Zastosowanie wyznaczonej trasy na mapie (własnej z optymalizacją GPS lub gotowego szlaku)
+  const applyRoute = useCallback(
+    (ids, shouldOptimizeByGps = true) => {
+      if (!ids || ids.length === 0) return;
+      const finalIds = shouldOptimizeByGps
+        ? optimizeRouteOrderByGps(ids, userLocation || getCachedUserLocation())
+        : ids;
+
+      setActiveRouteIds(finalIds);
+      setCurrentRouteStopIndex(0);
+      setRouteModalVisible(false);
+
+      const firstPlace = PLACES.find((p) => p.id === finalIds[0]);
+      if (firstPlace?.location?.latitude && firstPlace?.location?.longitude) {
+        setSelectedPlace(firstPlace);
+        mapRef.current?.animateToRegion(
+          {
+            latitude: firstPlace.location.latitude - CAMERA_LAT_OFFSET,
+            longitude: firstPlace.location.longitude,
+            latitudeDelta: 0.008,
+            longitudeDelta: 0.008,
+          },
+          reduceMotion ? 0 : 600
+        );
       }
-      return [...prev, placeId];
-    });
-  };
-
-  // Zastosowanie wyznaczonej trasy na mapie
-  const applyRoute = (ids) => {
-    if (!ids || ids.length === 0) return;
-    setActiveRouteIds(ids);
-    setDraftCustomIds(ids);
-    setCurrentRouteStopIndex(0);
-    setRouteModalVisible(false);
-
-    const firstPlace = PLACES.find((p) => p.id === ids[0]);
-    if (firstPlace?.location?.latitude && firstPlace?.location?.longitude) {
-      setSelectedPlace(firstPlace);
-      mapRef.current?.animateToRegion(
-        {
-          latitude: firstPlace.location.latitude - CAMERA_LAT_OFFSET,
-          longitude: firstPlace.location.longitude,
-          latitudeDelta: 0.008,
-          longitudeDelta: 0.008,
-        },
-        600
-      );
-    }
-  };
+    },
+    [reduceMotion, userLocation]
+  );
 
   // Odległość zaznaczonego miejsca od pozycji użytkownika
   const currentDistance = useMemo(() => {
@@ -481,20 +480,155 @@ export default function MapScreen({ route, navigation }) {
     );
   }, [userLocation, selectedPlace]);
 
+  // Azymut geograficzny (bearing) i kierunek świata od turysty do wybranego zabytku
+  const targetBearing = useMemo(() => {
+    if (!userLocation || !selectedPlace?.location?.latitude) return null;
+    return getBearingDegrees(
+      userLocation.latitude,
+      userLocation.longitude,
+      selectedPlace.location.latitude,
+      selectedPlace.location.longitude
+    );
+  }, [userLocation, selectedPlace]);
+
+  const cardinalDirection = useMemo(() => {
+    if (targetBearing == null) return '';
+    return getCardinalDirection(targetBearing, language);
+  }, [targetBearing, language]);
+
+  // Płynny obrót igły kompasu na wątku UI (Reanimated SharedValue + worklet bez re-renderów MapScreen)
+  const userHeadingSV = useSharedValue(-1);
+  const targetBearingSV = useSharedValue(-1);
+  const reduceMotionSV = useSharedValue(reduceMotion);
+  const arrowHeadingSV = useSharedValue(0);
+  const lastArrowAngleSV = useSharedValue(0);
+
+  useEffect(() => {
+    targetBearingSV.value = targetBearing != null ? targetBearing : -1;
+  }, [targetBearing, targetBearingSV]);
+
+  useEffect(() => {
+    reduceMotionSV.value = reduceMotion;
+  }, [reduceMotion, reduceMotionSV]);
+
+  useAnimatedReaction(
+    () => ({
+      bearing: targetBearingSV.value,
+      heading: userHeadingSV.value,
+      reduced: reduceMotionSV.value,
+    }),
+    (next) => {
+      if (next.bearing < 0) return;
+      const relative =
+        next.heading >= 0 ? (next.bearing - next.heading + 360) % 360 : next.bearing;
+      const targetDeg = Math.round(relative - 45);
+
+      if (next.reduced) {
+        cancelAnimation(arrowHeadingSV);
+        lastArrowAngleSV.value = targetDeg;
+        arrowHeadingSV.value = targetDeg;
+        return;
+      }
+
+      const current = lastArrowAngleSV.value;
+      const normalizedCurrent = ((current % 360) + 360) % 360;
+      const normalizedTarget = ((targetDeg % 360) + 360) % 360;
+      let delta = normalizedTarget - normalizedCurrent;
+      if (delta > 180) delta -= 360;
+      if (delta < -180) delta += 360;
+
+      const nextTarget = current + delta;
+      lastArrowAngleSV.value = nextTarget;
+      arrowHeadingSV.value = withTiming(nextTarget, {
+        duration: 140,
+        easing: Easing.out(Easing.quad),
+      });
+    }
+  );
+
+  const arrowAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${arrowHeadingSV.value}deg` }],
+  }));
+
   // Dynamicznie przetłumaczone zaznaczone miejsce
   const currentPlace = useMemo(() => {
     return selectedPlace ? translatePlace(selectedPlace) : null;
   }, [selectedPlace, translatePlace]);
 
+  // Aktualny przystanek na aktywnym szlaku, dystans GPS oraz wykrycie przybycia (< 40 m)
+  const activeStopPlace =
+    activeRoutePlaces[currentRouteStopIndex] || activeRoutePlaces[0] || null;
+
+  const activeStopDistance = useMemo(() => {
+    if (
+      !userLocation ||
+      !activeStopPlace?.location?.latitude ||
+      !activeStopPlace?.location?.longitude
+    ) {
+      return null;
+    }
+    return getDistanceMeters(
+      userLocation.latitude,
+      userLocation.longitude,
+      activeStopPlace.location.latitude,
+      activeStopPlace.location.longitude
+    );
+  }, [userLocation, activeStopPlace]);
+
+  const isAtActiveStop = activeStopDistance != null && activeStopDistance <= 40;
+  const lastArrivedStopIdRef = useRef(null);
+
+  useEffect(() => {
+    if (activeRoutePlaces.length === 0 || !activeStopPlace) {
+      lastArrivedStopIdRef.current = null;
+      return;
+    }
+    if (isAtActiveStop && lastArrivedStopIdRef.current !== activeStopPlace.id) {
+      lastArrivedStopIdRef.current = activeStopPlace.id;
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } else if (!isAtActiveStop && lastArrivedStopIdRef.current === activeStopPlace.id) {
+      lastArrivedStopIdRef.current = null;
+    }
+  }, [activeRoutePlaces.length, activeStopPlace, isAtActiveStop]);
+
+  const handleActiveRouteStopPress = useCallback(() => {
+    if (!activeStopPlace) return;
+    Haptics.selectionAsync().catch(() => {});
+    const rawTarget = PLACES.find((p) => p.id === activeStopPlace.id) || activeStopPlace;
+    setSelectedPlace(rawTarget);
+    if (rawTarget.location?.latitude && rawTarget.location?.longitude) {
+      mapRef.current?.animateToRegion(
+        {
+          latitude: rawTarget.location.latitude - CAMERA_LAT_OFFSET,
+          longitude: rawTarget.location.longitude,
+          latitudeDelta: 0.006,
+          longitudeDelta: 0.006,
+        },
+        reduceMotion ? 0 : 400
+      );
+    }
+    navigation.navigate('CastleDetail', { placeId: rawTarget.id });
+  }, [activeStopPlace, navigation, reduceMotion]);
+
+  const activeRouteAccentFg =
+    colorBlindMode && !isDarkMode ? '#FFFFFF' : colors.onPrimary || '#FFFFFF';
+
+  const bottomNavOffset = 58 * scale + insets.bottom;
+  const showBackButton = Boolean(
+    initialPlaceId || (Array.isArray(initialRoutePlaces) && initialRoutePlaces.length > 0)
+  );
+
   return (
     <View style={styles.container}>
-      {/* Interaktywna mapa satelitarna lub wektorowa (dostosowuje się do trybu ciemnego) */}
+      {/* Interaktywna mapa satelitarna (hybrid) */}
       <MapView
         ref={mapRef}
         style={styles.map}
         provider={PROVIDER_DEFAULT}
         initialRegion={{
-          latitude: (selectedPlace?.location?.latitude ?? KOZUCHOW_COORDINATES.latitude) - CAMERA_LAT_OFFSET,
+          latitude:
+            (selectedPlace?.location?.latitude ?? KOZUCHOW_COORDINATES.latitude) -
+            CAMERA_LAT_OFFSET,
           longitude: selectedPlace?.location?.longitude ?? KOZUCHOW_COORDINATES.longitude,
           latitudeDelta: KOZUCHOW_COORDINATES.latitudeDelta,
           longitudeDelta: KOZUCHOW_COORDINATES.longitudeDelta,
@@ -507,17 +641,16 @@ export default function MapScreen({ route, navigation }) {
         loadingEnabled={true}
         toolbarEnabled={false}
       >
-        {/* Rysowanie ścieżki aktywnej trasy turystycznej (Polyline) */}
+        {/* Ścieżka aktywnej trasy turystycznej (Polyline) */}
         {routeCoordinates.length > 1 && (
           <Polyline
             coordinates={routeCoordinates}
-            strokeColor={isDarkMode ? '#38BDF8' : (colorBlindMode ? '#0284C7' : '#8B5CF6')}
+            strokeColor={isDarkMode ? '#38BDF8' : colorBlindMode ? '#0284C7' : colors.primary}
             strokeWidth={4 * scale}
-            lineDashPattern={[0]}
           />
         )}
 
-        {/* Pinezki wszystkich 12 zabytków na mapie Kożuchowa */}
+        {/* Pinezki wszystkich 12 zabytków z kanonicznymi ikonami kategorii */}
         {PLACES.map((rawPlace) => {
           const place = translatePlace(rawPlace);
           if (!place.location?.latitude || !place.location?.longitude) return null;
@@ -525,20 +658,27 @@ export default function MapScreen({ route, navigation }) {
           const isSelected = selectedPlace?.id === place.id;
           const routeIndex = activeRouteIds.indexOf(place.id);
           const isStopInRoute = routeIndex !== -1;
+          const markerFg =
+            isStopInRoute && colorBlindMode && !isDarkMode
+              ? '#FFFFFF'
+              : colors.onPrimary || '#FFFFFF';
 
           return (
             <Marker
-              key={place.id}
+              key={`${place.id}_${routeIndex}_${isDarkMode ? 1 : 0}_${highContrast ? 1 : 0}_${colorBlindMode ? 1 : 0}`}
               coordinate={{
                 latitude: place.location.latitude,
                 longitude: place.location.longitude,
               }}
               onPress={() => handleMarkerPress(rawPlace)}
+              tracksViewChanges={
+                trackMarkerChanges && (isSelected || place.id === prevSelectedPlaceId)
+              }
               tracksInfoWindowChanges={false}
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel={`Pinezka zabytku: ${place.title}. Kategoria: ${place.category}${
-                isStopInRoute ? `. Przystanek trasy numer ${routeIndex + 1}` : ''
+              accessibilityLabel={`${place.title}, ${place.category}${
+                isStopInRoute ? ` (${routeIndex + 1})` : ''
               }`}
               accessibilityState={{ selected: isSelected }}
             >
@@ -550,27 +690,21 @@ export default function MapScreen({ route, navigation }) {
                     borderColor: isDarkMode ? colors.white : '#FFFFFF',
                   },
                   isStopInRoute && {
-                    backgroundColor: colorBlindMode ? '#0284C7' : '#8B5CF6',
+                    backgroundColor: colorBlindMode ? '#0284C7' : isDarkMode ? '#38BDF8' : colors.primary,
                   },
                   isSelected && styles.markerContainerActive,
-                  highContrast && styles.highContrastMarker,
+                  highContrast && [styles.highContrastMarker, { borderColor: hcBorderColor }],
                 ]}
               >
                 {isStopInRoute ? (
-                  <Text style={styles.markerRouteNumber}>{routeIndex + 1}</Text>
+                  <Text style={[styles.markerRouteNumber, { color: markerFg }]}>
+                    {routeIndex + 1}
+                  </Text>
                 ) : (
                   <Ionicons
-                    name={
-                      place.category === 'Zabytki'
-                        ? 'business'
-                        : place.category === 'Parki i Przyroda'
-                        ? 'leaf'
-                        : place.category === 'Miejsca pamięci'
-                        ? 'flower'
-                        : 'trail-sign'
-                    }
+                    name={getCategoryIconName(rawPlace.categoryId)}
                     size={16 * scale}
-                    color={colors.white}
+                    color={markerFg}
                   />
                 )}
               </View>
@@ -579,29 +713,34 @@ export default function MapScreen({ route, navigation }) {
         })}
       </MapView>
 
-      {/* =========================================================================
-          GÓRNY NAGŁÓWEK: PRZYCISK WYJŚCIA + KREATOR TRAS + BANER PRZYSTANKU
-          Ułożone w bezpiecznym flex layout - brak jakiejkolwiek kolizji ze strzałką!
-          ========================================================================= */}
+      {/* Górny nagłówek: Warunkowy przycisk wyjścia + Kreator tras + Pasek aktywnego szlaku */}
       <SafeAreaView style={styles.topHeaderContainer} edges={['top']} pointerEvents="box-none">
-        {/* Wiersz 1: Przycisk powrotu oraz Przycisk "Utwórz trasę dla siebie" */}
         <View style={styles.topBarRow} pointerEvents="box-none">
-          <CalmPressable
-            style={[
-              styles.headerCircleButton,
-              { backgroundColor: colors.white, borderColor: colors.borderLight },
-              highContrast && styles.highContrastControlButton,
-            ]}
-            onPress={() => navigation.goBack()}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            accessible={true}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.back')}
-          >
-            <Ionicons name="arrow-back" size={22 * scale} color={colors.textDark} />
-          </CalmPressable>
+          {showBackButton ? (
+            <CalmPressable
+              style={[
+                styles.headerCircleButton,
+                { backgroundColor: colors.white, borderColor: colors.borderLight },
+                highContrast && [styles.highContrastControlButton, { borderColor: hcBorderColor }],
+              ]}
+              onPress={() => {
+                if (navigation.canGoBack()) {
+                  navigation.goBack();
+                } else {
+                  navigation.replace('Explore');
+                }
+              }}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.back')}
+            >
+              <Ionicons name="arrow-back" size={22 * scale} color={colors.textDark} />
+            </CalmPressable>
+          ) : (
+            <View />
+          )}
 
-          {/* Przycisk kreatora tras "Utwórz trasę dla siebie" (min. 48x48 dp) */}
           <CalmPressable
             style={[
               styles.routeCreatorPill,
@@ -610,11 +749,11 @@ export default function MapScreen({ route, navigation }) {
                   activeRoutePlaces.length > 0
                     ? colorBlindMode
                       ? '#0284C7'
-                      : '#8B5CF6'
+                      : colors.primary
                     : colors.white,
                 borderColor: colors.borderLight,
               },
-              highContrast && styles.highContrastControlButton,
+              highContrast && [styles.highContrastControlButton, { borderColor: hcBorderColor }],
             ]}
             onPress={() => setRouteModalVisible(true)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -629,12 +768,12 @@ export default function MapScreen({ route, navigation }) {
             <Ionicons
               name="trail-sign"
               size={18 * scale}
-              color={activeRoutePlaces.length > 0 ? '#FFFFFF' : colors.primary}
+              color={activeRoutePlaces.length > 0 ? activeRouteAccentFg : colors.primary}
             />
             <Text
               style={[
                 styles.routeCreatorText,
-                { color: activeRoutePlaces.length > 0 ? '#FFFFFF' : colors.textDark },
+                { color: activeRoutePlaces.length > 0 ? activeRouteAccentFg : colors.textDark },
                 { fontSize: getScaledFontSize(13 * scale) },
               ]}
               allowFontScaling={true}
@@ -646,122 +785,42 @@ export default function MapScreen({ route, navigation }) {
           </CalmPressable>
         </View>
 
-        {/* Wiersz 2: Pasek aktywnej trasy w terenie (poniżej strzałki, z pełną widocznością) */}
-        {activeRoutePlaces.length > 0 && (
-          <View
-            style={[
-              styles.activeRouteBanner,
-              { backgroundColor: colors.white, borderColor: colors.borderLight },
-              highContrast && styles.highContrastCard,
-            ]}
-            accessible={true}
-            accessibilityRole="summary"
-            accessibilityLabel={`${t('map.activeRouteTitle')}. ${t('map.routeStop', {
-              current: currentRouteStopIndex + 1,
-              total: activeRoutePlaces.length,
-            })}: ${activeRoutePlaces[currentRouteStopIndex]?.title}.`}
-          >
-            <View style={styles.activeRouteInfo}>
-              <View style={styles.activeRouteBadgeRow}>
-                <Ionicons
-                  name="navigate-circle"
-                  size={14 * scale}
-                  color={colorBlindMode ? '#0284C7' : '#8B5CF6'}
-                />
-                <Text
-                  style={[
-                    styles.activeRouteStopBadge,
-                    { color: colorBlindMode ? '#0284C7' : '#8B5CF6' },
-                    { fontSize: getScaledFontSize(11 * scale) },
-                  ]}
-                  allowFontScaling={true}
-                  numberOfLines={1}
-                >
-                  {t('map.routeStop', {
-                    current: currentRouteStopIndex + 1,
-                    total: activeRoutePlaces.length,
-                  })}
-                </Text>
-              </View>
-              <Text
-                style={[
-                  styles.activeRouteTitle,
-                  { color: colors.textDark, fontSize: getScaledFontSize(14 * scale) },
-                ]}
-                numberOfLines={1}
-                allowFontScaling={true}
-              >
-                {activeRoutePlaces[currentRouteStopIndex]?.title}
-              </Text>
-            </View>
-
-            <View style={styles.activeRouteActions}>
-              <CalmPressable
-                style={[
-                  styles.activeRouteNextBtn,
-                  { backgroundColor: colorBlindMode ? '#0284C7' : '#8B5CF6' },
-                ]}
-                onPress={handleNextRouteStop}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={t('map.nextStop')}
-              >
-                <Text style={styles.activeRouteNextText}>{t('map.nextStop')}</Text>
-                <Ionicons name="arrow-forward" size={14 * scale} color="#FFFFFF" />
-              </CalmPressable>
-
-              <CalmPressable
-                style={[styles.activeRouteShareBtn, { backgroundColor: colors.surfaceMuted }]}
-                onPress={handleShareActiveRoute}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={t('map.shareRoute')}
-              >
-                <Ionicons name="share-social-outline" size={18 * scale} color={colors.textDark} />
-              </CalmPressable>
-
-              <CalmPressable
-                style={styles.activeRouteCancelBtn}
-                onPress={handleEndRoute}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={t('map.endRoute')}
-              >
-                <Ionicons name="close-circle-outline" size={24 * scale} color={colors.textMuted} />
-              </CalmPressable>
-            </View>
-          </View>
-        )}
+        <ActiveRouteBanner
+          activeStopPlace={activeStopPlace}
+          currentStopIndex={currentRouteStopIndex}
+          totalStops={activeRoutePlaces.length}
+          activeStopDistance={activeStopDistance}
+          isAtActiveStop={isAtActiveStop}
+          onPressStop={handleActiveRouteStopPress}
+          onPrevStop={handlePrevRouteStop}
+          onNextStop={handleNextRouteStop}
+          onShareRoute={handleShareActiveRoute}
+          onEndRoute={handleEndRoute}
+        />
       </SafeAreaView>
 
-      {/* =========================================================================
-          PŁYWAJĄCY PRZYCISK CENTROWANIA NA POZYCJI GPS TURYSTY (FAB)
-          Umieszczony z prawej strony nad dolną kartą z bezpiecznym marginesem.
-          ========================================================================= */}
+      {/* Pływająca kolumna po prawej: Żywy wskaźnik kierunku kompasu + Centrowanie GPS */}
       <View
         style={[
           styles.floatingActionsColumn,
           {
-            bottom: selectedPlace
-              ? Platform.OS === 'ios'
-                ? 145 * scale
-                : 145 * scale
-              : Platform.OS === 'ios'
-              ? 36 * scale
-              : 28 * scale,
+            bottom: bottomNavOffset + (currentPlace ? 112 * scale : 16 * scale),
           },
         ]}
         pointerEvents="box-none"
       >
+        <CompassBadge
+          targetBearing={targetBearing}
+          cardinalDirection={cardinalDirection}
+          arrowHeadingSV={arrowHeadingSV}
+        />
+
         <CalmPressable
           style={[
             styles.floatingActionButton,
             styles.recenterActionButton,
             { backgroundColor: colors.white, borderColor: colors.borderLight },
-            highContrast && styles.highContrastControlButton,
+            highContrast && [styles.highContrastControlButton, { borderColor: hcBorderColor }],
           ]}
           onPress={handleRecenter}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -777,35 +836,40 @@ export default function MapScreen({ route, navigation }) {
         </CalmPressable>
       </View>
 
-      {/* =========================================================================
-          DOLNA KARTA WYBRANEGO ZABYTKU (BOTTOM SHEET)
-          ========================================================================= */}
+      {/* Dolna karta wybranego zabytku (ponad BottomNavBar) */}
       {currentPlace && (
-        <FadeInView style={styles.bottomSheet} duration={160}>
-          <SafeAreaView edges={['bottom']}>
+        <FadeInView
+          style={[styles.bottomSheet, { bottom: bottomNavOffset + 10 * scale }]}
+          duration={160}
+        >
+          <View
+            style={[
+              styles.placeCard,
+              { backgroundColor: colors.white, borderColor: colors.borderLight },
+              highContrast && [styles.highContrastCard, { borderColor: hcBorderColor }],
+            ]}
+          >
             <CalmPressable
-              style={[
-                styles.placeCard,
-                { backgroundColor: colors.white, borderColor: colors.borderLight },
-                highContrast && styles.highContrastCard,
-              ]}
+              style={styles.placeCardMainTouch}
               targetScale={0.985}
               onPress={() =>
                 navigation.navigate('CastleDetail', { placeId: currentPlace.id })
               }
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel={`Szczegóły: ${currentPlace.title}, kategoria ${currentPlace.category}, odległość: ${
-                formatDistance(currentDistance) || 'brak danych'
-              }. Dotknij, aby przejść do opisu.`}
+              accessibilityLabel={`${currentPlace.title}, ${currentPlace.category}${
+                currentDistance != null ? `, ${formatDistance(currentDistance)}` : ''
+              }${cardinalDirection ? `, ${cardinalDirection}` : ''}`}
             >
               <Image
                 source={getImageSource(currentPlace.imageUri)}
                 style={styles.cardImage}
-                resizeMode="cover"
+                contentFit="cover"
+                transition={200}
+                cachePolicy="memory-disk"
                 accessible={true}
                 accessibilityRole="image"
-                accessibilityLabel={`Fotografia: ${currentPlace.title}`}
+                accessibilityLabel={currentPlace.title}
               />
 
               <View style={styles.cardDetails}>
@@ -814,7 +878,7 @@ export default function MapScreen({ route, navigation }) {
                     style={[
                       styles.badge,
                       { backgroundColor: colors.primaryLight },
-                      highContrast && styles.highContrastSmallBorder,
+                      highContrast && [styles.highContrastSmallBorder, { borderColor: hcBorderColor }],
                     ]}
                   >
                     <Text
@@ -830,7 +894,13 @@ export default function MapScreen({ route, navigation }) {
 
                   {currentDistance != null && (
                     <View style={styles.distanceBadge}>
-                      <Ionicons name="navigate-outline" size={11 * scale} color={colors.textMuted} />
+                      <Animated.View style={arrowAnimatedStyle}>
+                        <Ionicons
+                          name="navigate"
+                          size={11 * scale}
+                          color={colors.primary}
+                        />
+                      </Animated.View>
                       <Text
                         style={[
                           styles.distanceBadgeText,
@@ -839,6 +909,7 @@ export default function MapScreen({ route, navigation }) {
                         allowFontScaling={true}
                       >
                         {formatDistance(currentDistance)}
+                        {cardinalDirection ? ` • ${cardinalDirection}` : ''}
                       </Text>
                     </View>
                   )}
@@ -866,319 +937,47 @@ export default function MapScreen({ route, navigation }) {
                   {currentPlace.location?.address}
                 </Text>
               </View>
-
-              <View style={[styles.cardArrowCircle, { backgroundColor: colors.surfaceMuted }]}>
-                <Ionicons name="chevron-forward" size={18 * scale} color={colors.primary} />
-              </View>
             </CalmPressable>
-          </SafeAreaView>
+
+            <View style={styles.cardRightActions}>
+              {currentPlace.location?.latitude && currentPlace.location?.longitude && (
+                <CalmPressable
+                  style={[
+                    styles.cardNavCircle,
+                    { backgroundColor: colors.primary },
+                    highContrast && [styles.highContrastSmallBorder, { borderColor: hcBorderColor }],
+                  ]}
+                  onPress={() =>
+                    openExternalWalkingDirections(
+                      currentPlace.location.latitude,
+                      currentPlace.location.longitude,
+                      currentPlace.title
+                    )
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  accessible={true}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('map.navigateExternal')}: ${currentPlace.title}`}
+                >
+                  <Ionicons name="walk-outline" size={20 * scale} color={colors.onPrimary || '#FFFFFF'} />
+                </CalmPressable>
+              )}
+            </View>
+          </View>
         </FadeInView>
       )}
 
-      {/* =========================================================================
-          MODAL KREATORA TRAS ("Utwórz trasę dla siebie" / Szlaki AI)
-          ========================================================================= */}
-      <Modal
+      {/* Wspólny dolny pasek nawigacyjny */}
+      <BottomNavBar activeTab="Map" navigation={navigation} />
+
+      {/* Izolowany modal kreatora tras i gotowych szlaków AI */}
+      <RoutePlannerModal
         visible={routeModalVisible}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setRouteModalVisible(false)}
-      >
-        <SafeAreaView
-          style={[styles.modalContainer, { backgroundColor: colors.backgroundLight }]}
-          edges={['top', 'bottom']}
-        >
-          {/* Nagłówek modala */}
-          <View style={[styles.modalHeader, { backgroundColor: colors.white, borderBottomColor: colors.borderLight }]}>
-            <View style={styles.modalHeaderTitleBox}>
-              <Ionicons name="trail-sign" size={22 * scale} color={colors.primary} />
-              <Text
-                style={[
-                  styles.modalHeaderTitle,
-                  { color: colors.textDark, fontSize: getScaledFontSize(18 * scale) },
-                ]}
-                allowFontScaling={true}
-              >
-                {t('map.openRoutePlanner')}
-              </Text>
-            </View>
-            <CalmPressable
-              onPress={() => setRouteModalVisible(false)}
-              style={styles.modalCloseBtn}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessible={true}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.close')}
-            >
-              <Ionicons name="close" size={26 * scale} color={colors.textDark} />
-            </CalmPressable>
-          </View>
-
-          {/* Przełącznik zakładek (Własna trasa / Szlaki AI) */}
-          <View style={[styles.modalTabsBar, { backgroundColor: colors.white, borderBottomColor: colors.borderLight }]}>
-            <TouchableOpacity
-              style={[
-                styles.modalTab,
-                selectedRouteTab === 'custom' && [
-                  styles.modalTabActive,
-                  { borderColor: colors.primary },
-                ],
-              ]}
-              onPress={() => setSelectedRouteTab('custom')}
-              accessible={true}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: selectedRouteTab === 'custom' }}
-            >
-              <Text
-                style={[
-                  styles.modalTabText,
-                  {
-                    color: selectedRouteTab === 'custom' ? colors.primary : colors.textMuted,
-                    fontSize: getScaledFontSize(13 * scale),
-                  },
-                ]}
-                allowFontScaling={true}
-              >
-                {t('map.customRouteTab')} ({draftCustomIds.length})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.modalTab,
-                selectedRouteTab === 'presets' && [
-                  styles.modalTabActive,
-                  { borderColor: colors.primary },
-                ],
-              ]}
-              onPress={() => setSelectedRouteTab('presets')}
-              accessible={true}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: selectedRouteTab === 'presets' }}
-            >
-              <Text
-                style={[
-                  styles.modalTabText,
-                  {
-                    color: selectedRouteTab === 'presets' ? colors.primary : colors.textMuted,
-                    fontSize: getScaledFontSize(13 * scale),
-                  },
-                ]}
-                allowFontScaling={true}
-              >
-                {t('map.aiRoutesTab')}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Zawartość zakładek */}
-          <ScrollView contentContainerStyle={styles.modalScrollContent}>
-            {selectedRouteTab === 'custom' ? (
-              <View>
-                {/* Podsumowanie wybranej trasy */}
-                <View
-                  style={[
-                    styles.routeSummaryCard,
-                    { backgroundColor: colors.white, borderColor: colors.borderLight },
-                    highContrast && styles.highContrastCard,
-                  ]}
-                >
-                  <View style={styles.routeSummaryRow}>
-                    <View style={styles.routeStatItem}>
-                      <Ionicons name="pin" size={16 * scale} color={colors.primary} />
-                      <Text style={[styles.routeStatVal, { color: colors.textDark }]}>
-                        {draftCustomIds.length} {t('map.stops')}
-                      </Text>
-                    </View>
-                    <View style={styles.routeStatItem}>
-                      <Ionicons name="walk" size={16 * scale} color={colors.primary} />
-                      <Text style={[styles.routeStatVal, { color: colors.textDark }]}>
-                        ok. {formatDistance(draftRouteStats.distanceMeters) || '0 m'}
-                      </Text>
-                    </View>
-                    <View style={styles.routeStatItem}>
-                      <Ionicons name="time" size={16 * scale} color={colors.primary} />
-                      <Text style={[styles.routeStatVal, { color: colors.textDark }]}>
-                        ~{draftRouteStats.estimatedMinutes} min
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.routeSummaryDesc, { color: colors.textMuted }]}>
-                    {t('map.selectPlacesDesc')}
-                  </Text>
-                </View>
-
-                {/* Lista wszystkich 12 obiektów do wyboru */}
-                <Text style={[styles.modalSectionTitle, { color: colors.textDark }]}>
-                  {t('map.selectPlacesTitle')}
-                </Text>
-
-                {PLACES.map((rawP) => {
-                  const p = translatePlace(rawP);
-                  const isChecked = draftCustomIds.includes(p.id);
-                  const orderNum = draftCustomIds.indexOf(p.id) + 1;
-
-                  return (
-                    <TouchableOpacity
-                      key={p.id}
-                      style={[
-                        styles.placeSelectItem,
-                        { backgroundColor: colors.white, borderColor: colors.borderLight },
-                        isChecked && styles.placeSelectItemActive,
-                        highContrast && styles.highContrastCard,
-                      ]}
-                      onPress={() => togglePlaceInDraft(p.id)}
-                      activeOpacity={0.7}
-                      accessible={true}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: isChecked }}
-                      accessibilityLabel={`${p.title}, kategoria ${p.category}. ${
-                        isChecked ? `Zaznaczono jako przystanek numer ${orderNum}` : 'Nie zaznaczono'
-                      }`}
-                    >
-                      <View
-                        style={[
-                          styles.checkboxCircle,
-                          isChecked && {
-                            backgroundColor: colors.primary,
-                            borderColor: colors.primary,
-                          },
-                        ]}
-                      >
-                        {isChecked && (
-                          <Text style={styles.checkboxNumber}>{orderNum}</Text>
-                        )}
-                      </View>
-
-                      <View style={styles.placeSelectInfo}>
-                        <Text
-                          style={[
-                            styles.placeSelectTitle,
-                            { color: colors.textDark, fontSize: getScaledFontSize(14 * scale) },
-                          ]}
-                          numberOfLines={1}
-                          allowFontScaling={true}
-                        >
-                          {p.title}
-                        </Text>
-                        <Text
-                          style={[styles.placeSelectCategory, { color: colors.textMuted }]}
-                          numberOfLines={1}
-                        >
-                          {p.category} • {p.location?.address}
-                        </Text>
-                      </View>
-
-                      <Ionicons
-                        name={isChecked ? 'checkmark-circle' : 'add-circle-outline'}
-                        size={24 * scale}
-                        color={isChecked ? colors.primary : colors.textMuted}
-                      />
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            ) : (
-              /* Zakładka Szlaków AI */
-              <View>
-                <Text style={[styles.modalSectionTitle, { color: colors.textDark }]}>
-                  {t('map.aiPresetsTitle')}
-                </Text>
-
-                {AI_ROUTE_PRESETS.map((preset) => (
-                  <CalmPressable
-                    key={preset.id}
-                    style={[
-                      styles.presetCard,
-                      { backgroundColor: colors.white, borderColor: colors.borderLight },
-                      highContrast && styles.highContrastCard,
-                    ]}
-                    targetScale={0.985}
-                    onPress={() => applyRoute(preset.placeIds)}
-                    accessible={true}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${preset.title}: ${preset.subtitle}. Czas przejścia ok. ${preset.durationMinutes} minut.`}
-                  >
-                    <View style={styles.presetTopRow}>
-                      <View style={[styles.presetBadge, { backgroundColor: isDarkMode ? 'rgba(139, 92, 246, 0.2)' : '#F3E8FF' }]}>
-                        <Ionicons name="sparkles" size={13 * scale} color="#8B5CF6" />
-                        <Text style={styles.presetBadgeText}>{t('chat.title')}</Text>
-                      </View>
-                      <Text style={[styles.presetDuration, { color: colors.primary }]}>
-                        ~{preset.durationMinutes} min
-                      </Text>
-                    </View>
-
-                    <Text
-                      style={[
-                        styles.presetTitle,
-                        { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
-                      ]}
-                      allowFontScaling={true}
-                    >
-                      {preset.title}
-                    </Text>
-
-                    <Text style={[styles.presetSubtitle, { color: colors.textMuted }]}>
-                      {preset.subtitle}
-                    </Text>
-
-                    <View style={styles.presetStopsList}>
-                      {preset.placeIds.map((pId, idx) => {
-                        const targetRaw = PLACES.find((item) => item.id === pId);
-                        const targetP = targetRaw ? translatePlace(targetRaw) : null;
-                        return (
-                          <Text key={pId} style={[styles.presetStopItem, { color: colors.textSecondary }]} numberOfLines={1}>
-                            {idx + 1}. {targetP?.title || pId}
-                          </Text>
-                        );
-                      })}
-                    </View>
-
-                    <View style={[styles.presetApplyBtn, { backgroundColor: colors.primaryLight }]}>
-                      <Text style={[styles.presetApplyText, { color: colors.primary }]}>
-                        {t('map.loadRoute')}
-                      </Text>
-                      <Ionicons name="arrow-forward" size={16 * scale} color={colors.primary} />
-                    </View>
-                  </CalmPressable>
-                ))}
-              </View>
-            )}
-          </ScrollView>
-
-          {/* Dolny przycisk zatwierdzenia własnej trasy */}
-          {selectedRouteTab === 'custom' && (
-            <View style={[styles.modalBottomBar, { backgroundColor: colors.white, borderTopColor: colors.borderLight }]}>
-              <CalmPressable
-                style={[
-                  styles.applyRouteButton,
-                  { backgroundColor: colors.primary },
-                  draftCustomIds.length === 0 && styles.applyRouteButtonDisabled,
-                  highContrast && styles.highContrastActionButton,
-                ]}
-                disabled={draftCustomIds.length === 0}
-                onPress={() => applyRoute(draftCustomIds)}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={t('map.applyRoute')}
-                accessibilityState={{ disabled: draftCustomIds.length === 0 }}
-              >
-                <Ionicons name="map-outline" size={20 * scale} color="#FFFFFF" />
-                <Text
-                  style={[
-                    styles.applyRouteButtonText,
-                    { fontSize: getScaledFontSize(15 * scale) },
-                  ]}
-                  allowFontScaling={true}
-                >
-                  {t('map.applyRoute')} ({draftCustomIds.length} {t('map.routePts')})
-                </Text>
-              </CalmPressable>
-            </View>
-          )}
-        </SafeAreaView>
-      </Modal>
+        activeRouteIds={activeRouteIds}
+        userLocation={userLocation}
+        onClose={handleCloseRouteModal}
+        onApplyRoute={applyRoute}
+      />
     </View>
   );
 }
@@ -1187,15 +986,13 @@ const createStyles = (scale) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: '#0F172A',
+      backgroundColor: '#0E0F14',
     },
     map: {
       width: '100%',
       height: '100%',
       ...StyleSheet.absoluteFillObject,
     },
-
-    // Główny kontener nagłówka w bezpiecznej strefie
     topHeaderContainer: {
       position: 'absolute',
       top: 0,
@@ -1214,8 +1011,8 @@ const createStyles = (scale) =>
     headerCircleButton: {
       width: 48 * scale,
       height: 48 * scale,
-      minWidth: 48 * scale,
-      minHeight: 48 * scale,
+      minWidth: 48,
+      minHeight: 48,
       borderRadius: 24 * scale,
       borderWidth: 1,
       justifyContent: 'center',
@@ -1228,7 +1025,6 @@ const createStyles = (scale) =>
     },
     highContrastControlButton: {
       borderWidth: 2,
-      borderColor: '#000000',
     },
     routeCreatorPill: {
       flexDirection: 'row',
@@ -1248,79 +1044,11 @@ const createStyles = (scale) =>
     routeCreatorText: {
       fontWeight: '700',
     },
-
-    // Pasek aktywnej trasy w terenie (gdy turysta idzie trasą)
-    activeRouteBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      borderRadius: 16 * scale,
-      borderWidth: 1,
-      paddingHorizontal: 14 * scale,
-      paddingVertical: 10 * scale,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.25,
-      shadowRadius: 6,
-      elevation: 6,
-    },
-    activeRouteInfo: {
-      flex: 1,
-      marginRight: 10 * scale,
-    },
-    activeRouteBadgeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4 * scale,
-      marginBottom: 2 * scale,
-    },
-    activeRouteStopBadge: {
-      fontWeight: '800',
-      letterSpacing: 0.5,
-    },
-    activeRouteTitle: {
-      fontWeight: '700',
-    },
-    activeRouteActions: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8 * scale,
-    },
-    activeRouteNextBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4 * scale,
-      paddingHorizontal: 10 * scale,
-      paddingVertical: 8 * scale,
-      borderRadius: 12 * scale,
-      minHeight: 40 * scale,
-    },
-    activeRouteNextText: {
-      color: '#FFFFFF',
-      fontWeight: '700',
-      fontSize: 12 * scale,
-    },
-    activeRouteCancelBtn: {
-      padding: 4 * scale,
-      minWidth: 44 * scale,
-      minHeight: 44 * scale,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    activeRouteShareBtn: {
-      padding: 4 * scale,
-      minWidth: 40 * scale,
-      minHeight: 40 * scale,
-      borderRadius: 20 * scale,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-
-    // Pływający przycisk centrowania GPS po prawej stronie (FAB)
     floatingActionsColumn: {
       position: 'absolute',
       right: 16 * scale,
-      alignItems: 'center',
+      alignItems: 'flex-end',
+      gap: 10 * scale,
       zIndex: 15,
     },
     floatingActionButton: {
@@ -1337,11 +1065,9 @@ const createStyles = (scale) =>
     recenterActionButton: {
       width: 52 * scale,
       height: 52 * scale,
-      minWidth: 52 * scale,
-      minHeight: 52 * scale,
+      minWidth: 52,
+      minHeight: 52,
     },
-
-    // Pinezki na mapie
     markerContainer: {
       width: 34 * scale,
       height: 34 * scale,
@@ -1361,7 +1087,6 @@ const createStyles = (scale) =>
       borderWidth: 3,
     },
     highContrastMarker: {
-      borderColor: '#000000',
       borderWidth: 3,
     },
     markerRouteNumber: {
@@ -1369,11 +1094,8 @@ const createStyles = (scale) =>
       fontWeight: '900',
       fontSize: 14 * scale,
     },
-
-    // Dolna karta wybranego miejsca (Bottom Sheet)
     bottomSheet: {
       position: 'absolute',
-      bottom: 16 * scale,
       left: 16 * scale,
       right: 16 * scale,
       zIndex: 10,
@@ -1382,6 +1104,7 @@ const createStyles = (scale) =>
       flexDirection: 'row',
       alignItems: 'center',
       borderRadius: 20 * scale,
+      borderWidth: 1,
       padding: 10 * scale,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
@@ -1390,23 +1113,29 @@ const createStyles = (scale) =>
       elevation: 6,
       minHeight: 88 * scale,
     },
+    placeCardMainTouch: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
     highContrastCard: {
       borderWidth: 2,
-      borderColor: '#000000',
     },
     cardImage: {
       width: 72 * scale,
       height: 72 * scale,
       borderRadius: 14 * scale,
+      backgroundColor: '#16171B',
     },
     cardDetails: {
       flex: 1,
       marginLeft: 12 * scale,
-      marginRight: 8 * scale,
+      marginRight: 6 * scale,
     },
     badgeRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      flexWrap: 'wrap',
       gap: 6 * scale,
       marginBottom: 4 * scale,
     },
@@ -1418,7 +1147,6 @@ const createStyles = (scale) =>
     },
     highContrastSmallBorder: {
       borderWidth: 1,
-      borderColor: '#000000',
     },
     badgeText: {
       fontWeight: '700',
@@ -1427,10 +1155,10 @@ const createStyles = (scale) =>
     distanceBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 2 * scale,
+      gap: 3 * scale,
     },
     distanceBadgeText: {
-      fontWeight: '600',
+      fontWeight: '700',
     },
     placeTitle: {
       fontWeight: '700',
@@ -1439,212 +1167,18 @@ const createStyles = (scale) =>
     placeAddress: {
       fontWeight: '500',
     },
-    cardArrowCircle: {
-      width: 36 * scale,
-      height: 36 * scale,
-      borderRadius: 18 * scale,
+    cardRightActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6 * scale,
+    },
+    cardNavCircle: {
+      width: 44 * scale,
+      height: 44 * scale,
+      minWidth: 44,
+      minHeight: 44,
+      borderRadius: 22 * scale,
       justifyContent: 'center',
       alignItems: 'center',
-    },
-
-    // Style Modala Kreatora Tras
-    modalContainer: {
-      flex: 1,
-    },
-    modalHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16 * scale,
-      paddingVertical: 12 * scale,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-    },
-    modalHeaderTitleBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8 * scale,
-    },
-    modalHeaderTitle: {
-      fontWeight: '700',
-    },
-    modalCloseBtn: {
-      minWidth: 48 * scale,
-      minHeight: 48 * scale,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    modalTabsBar: {
-      flexDirection: 'row',
-      borderBottomWidth: StyleSheet.hairlineWidth,
-    },
-    modalTab: {
-      flex: 1,
-      paddingVertical: 12 * scale,
-      alignItems: 'center',
-      borderBottomWidth: 2,
-      borderBottomColor: 'transparent',
-      minHeight: 48 * scale,
-      justifyContent: 'center',
-    },
-    modalTabActive: {},
-    modalTabText: {
-      fontWeight: '700',
-    },
-    modalScrollContent: {
-      padding: 16 * scale,
-      paddingBottom: 40 * scale,
-    },
-    routeSummaryCard: {
-      borderRadius: 16 * scale,
-      borderWidth: 1,
-      padding: 14 * scale,
-      marginBottom: 16 * scale,
-    },
-    routeSummaryRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: 8 * scale,
-    },
-    routeStatItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4 * scale,
-    },
-    routeStatVal: {
-      fontWeight: '700',
-      fontSize: 12 * scale,
-    },
-    routeSummaryDesc: {
-      fontSize: 12 * scale,
-      lineHeight: 18 * scale,
-    },
-    modalSectionTitle: {
-      fontWeight: '700',
-      fontSize: 15 * scale,
-      marginBottom: 12 * scale,
-    },
-    placeSelectItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      borderRadius: 14 * scale,
-      borderWidth: 1,
-      padding: 12 * scale,
-      marginBottom: 8 * scale,
-      minHeight: 64 * scale,
-    },
-    placeSelectItemActive: {
-      borderWidth: 1.5,
-      borderColor: '#8B5CF6',
-    },
-    checkboxCircle: {
-      width: 24 * scale,
-      height: 24 * scale,
-      borderRadius: 12 * scale,
-      borderWidth: 1.5,
-      borderColor: '#94A3B8',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginRight: 12 * scale,
-    },
-    checkboxNumber: {
-      color: '#FFFFFF',
-      fontSize: 11 * scale,
-      fontWeight: '800',
-    },
-    placeSelectInfo: {
-      flex: 1,
-      marginRight: 8 * scale,
-    },
-    placeSelectTitle: {
-      fontWeight: '600',
-      marginBottom: 2 * scale,
-    },
-    placeSelectCategory: {
-      fontSize: 12 * scale,
-    },
-    modalBottomBar: {
-      paddingHorizontal: 16 * scale,
-      paddingVertical: 12 * scale,
-      borderTopWidth: StyleSheet.hairlineWidth,
-    },
-    applyRouteButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8 * scale,
-      borderRadius: 16 * scale,
-      minHeight: 52 * scale,
-    },
-    applyRouteButtonDisabled: {
-      opacity: 0.5,
-    },
-    applyRouteButtonText: {
-      color: '#FFFFFF',
-      fontWeight: '700',
-    },
-    highContrastActionButton: {
-      borderWidth: 2,
-      borderColor: '#000000',
-    },
-
-    // Karty szlaków AI
-    presetCard: {
-      borderRadius: 16 * scale,
-      borderWidth: 1,
-      padding: 16 * scale,
-      marginBottom: 14 * scale,
-    },
-    presetTopRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: 6 * scale,
-    },
-    presetBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4 * scale,
-      backgroundColor: '#F3E8FF',
-      paddingHorizontal: 8 * scale,
-      paddingVertical: 3 * scale,
-      borderRadius: 8 * scale,
-    },
-    presetBadgeText: {
-      color: '#8B5CF6',
-      fontWeight: '700',
-      fontSize: 11 * scale,
-    },
-    presetDuration: {
-      fontWeight: '800',
-      fontSize: 13 * scale,
-    },
-    presetTitle: {
-      fontWeight: '700',
-      marginBottom: 4 * scale,
-    },
-    presetSubtitle: {
-      fontSize: 12 * scale,
-      marginBottom: 10 * scale,
-    },
-    presetStopsList: {
-      marginBottom: 12 * scale,
-      gap: 2 * scale,
-    },
-    presetStopItem: {
-      fontSize: 12 * scale,
-      color: '#475569',
-    },
-    presetApplyBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 12 * scale,
-      paddingVertical: 10 * scale,
-      borderRadius: 12 * scale,
-      minHeight: 44 * scale,
-    },
-    presetApplyText: {
-      fontWeight: '700',
-      fontSize: 13 * scale,
     },
   });

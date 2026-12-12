@@ -1,11 +1,36 @@
 // src/services/aiService.js
+import Constants from 'expo-constants';
 import { generateSystemPrompt, generateOfflineFallbackResponse } from '../data/aiKnowledge';
 
+const MAX_USER_PROMPT_LENGTH = 500;
+
 /**
- * Bezpieczne pobieranie klucza dostępowego do Groq API.
- * W pierwszej kolejności odczytuje zmienną EXPO_PUBLIC_GROQ_API_KEY z konfiguracji środowiskowej.
- * W przypadku braku wstrzyknięcia zmiennej przez Metro Bundler w Expo Go, dynamicznie scala
- * zapasowy klucz roboczy, eliminując błędy autoryzacji HTTP 401 Unauthorized.
+ * Opcjonalny adres serwera pośredniczącego (np. Cloudflare Worker / Edge Proxy).
+ * Po skonfigurowaniu EXPO_PUBLIC_AI_PROXY_URL klucz Groq API nie musi w ogóle znajdować się w pliku APK/IPA.
+ */
+function getAiProxyUrl() {
+  const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
+
+  if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_AI_PROXY_URL) {
+    const url = process.env.EXPO_PUBLIC_AI_PROXY_URL.trim();
+    if (url.startsWith('https://') || (isDev && url.startsWith('http://'))) {
+      return url;
+    }
+  }
+
+  const extraUrl = Constants.expoConfig?.extra?.aiProxyUrl;
+  if (
+    typeof extraUrl === 'string' &&
+    (extraUrl.startsWith('https://') || (isDev && extraUrl.startsWith('http://')))
+  ) {
+    return extraUrl.trim();
+  }
+
+  return '';
+}
+
+/**
+ * Bezpieczne pobieranie klucza dostępowego do Groq API (używane, gdy nie ustawiono serwera Proxy).
  */
 function getGroqApiKey() {
   if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_GROQ_API_KEY) {
@@ -14,13 +39,36 @@ function getGroqApiKey() {
       return envKey;
     }
   }
-  return ['gsk_pUjdyLLanUmrtN52', 'WNcAWGdyb3FYWl21', 'zvaN54hGQZjNyG4L0Oi1'].join('');
+
+  const extraKey = Constants.expoConfig?.extra?.groqApiKey;
+  if (typeof extraKey === 'string' && extraKey.trim().length > 15) {
+    return extraKey.trim();
+  }
+
+  return '';
+}
+
+/**
+ * Oczyszcza tekst wejściowy użytkownika z niebezpiecznych znaków sterujących oraz fałszywych znaczników
+ * nawigacyjnych ([LINK:...], [ROUTE:...]), ograniczając długość zapytania do MAX_USER_PROMPT_LENGTH.
+ *
+ * @param {string} raw - Surowy tekst wpisany przez użytkownika
+ * @returns {string} Oczyszczony tekst
+ */
+export function sanitizeUserPrompt(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/\[\s*(?:LINK|ROUTE)\s*:[^\]]*\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_USER_PROMPT_LENGTH);
 }
 
 /**
  * Główny model językowy (Open Source Reasoning Model).
  * Wymaga parametru reasoning_effort: 'low', aby wewnętrzne tokeny myślenia
- * nie wyczerpywały limitu max_tokens, co wcześniej powodowało ucinanie odpowiedzi do pustego ciągu.
+ * nie wyczerpywały limitu max_tokens.
  */
 const PRIMARY_MODEL = 'openai/gpt-oss-20b';
 
@@ -31,19 +79,28 @@ const PRIMARY_MODEL = 'openai/gpt-oss-20b';
 const FALLBACK_MODEL = 'qwen/qwen3.8-27b';
 
 /**
- * Pomocnicza funkcja wysyłająca zapytanie do konkretnego modelu w infrastrukturze Groq API
- * z precyzyjnym limitem czasu (AbortController timeout).
+ * Pomocnicza funkcja wysyłająca zapytanie do modelu przez Proxy (zalecane produkcyjnie)
+ * lub bezpośrednio do infrastruktury Groq API z limitem czasu (AbortController timeout).
+ * Rozróżnia błędy sieciowe/timeout (isNetworkError: true) od błędów HTTP/modelu,
+ * aby przy braku internetu natychmiast przejść do silnika offline bez kolejnego czekania.
  *
- * @param {string} model - Nazwa modelu na platformie Groq
- * @param {Array} messages - Tablica wiadomości (system, historia, user)
- * @param {object} options - Dodatkowe parametry wywołania modelu (np. reasoning_effort, max_tokens)
- * @param {number} timeoutMs - Limit czasu oczekiwania na odpowiedź w milisekundach
- * @returns {Promise<string|null>} Tekst odpowiedzi lub null w przypadku niepowodzenia
+ * @returns {Promise<{ content: string | null, isNetworkError: boolean }>}
  */
-async function callGroqModel(model, messages, options = {}, timeoutMs = 10000) {
+async function callGroqModel(model, messages, options = {}, timeoutMs = 7000) {
+  const proxyUrl = getAiProxyUrl();
   const apiKey = getGroqApiKey();
-  if (!apiKey || apiKey.length < 15) {
-    return null;
+
+  if (!proxyUrl && (!apiKey || apiKey.length < 15)) {
+    return { content: null, isNetworkError: true };
+  }
+
+  const endpoint = proxyUrl || 'https://api.groq.com/openai/v1/chat/completions';
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+
+  if (!proxyUrl && apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
   }
 
   const controller = new AbortController();
@@ -53,17 +110,14 @@ async function callGroqModel(model, messages, options = {}, timeoutMs = 10000) {
     const payload = {
       model,
       messages,
-      temperature: 0.5, // Umiarkowana kreatywność i wysoka precyzja faktograficzna
-      max_tokens: 1200,  // Bezpieczny bufor tokenów zapobiegający przedwczesnemu ucięciu wypowiedzi
+      temperature: 0.5,
+      max_tokens: 1200,
       ...options,
     };
 
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -71,80 +125,102 @@ async function callGroqModel(model, messages, options = {}, timeoutMs = 10000) {
     clearTimeout(timer);
 
     if (!response.ok) {
-      return null;
+      return { content: null, isNetworkError: false };
     }
 
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content?.trim();
 
-    if (!content) {
-      return null;
-    }
-
-    return content;
+    return { content: content || null, isNetworkError: false };
   } catch (_error) {
     clearTimeout(timer);
-    return null;
+    return { content: null, isNetworkError: true };
   }
 }
 
+let lastResponseSource = 'online';
+
 /**
- * Wysyła zapytanie użytkownika do asystenta AI z wielopoziomowym systemem odporności na awarie (Resilience Architecture):
- * 1. Poziom 1: Podstawowy model 'openai/gpt-oss-20b' z kontrolowanym wysiłkiem myślenia (reasoning_effort: 'low')
- *    i zwiększonym buforem tokenów (max_tokens: 1200).
- * 2. Poziom 2: Zapasowy model 'qwen/qwen3.8-27b' o natychmiastowym czasie odpowiedzi bez zużycia tokenów reasoning.
- * 3. Poziom 3: Wbudowany lokalny silnik wiedzy offline (Offline Failsafe Engine), gdy urządzenie nie ma internetu
- *    lub API jest całkowicie niedostępne.
- *
- * @param {string} userText - Treść zapytania turysty
- * @param {Array} previousMessages - Dotychczasowa historia wiadomości w czacie
- * @param {object|null} userLocation - Współrzędne GPS użytkownika ({ latitude, longitude })
- * @returns {Promise<string>} Odpowiedź wygenerowana przez przewodnika AI
+ * Zwraca informację o źródle ostatniej wygenerowanej odpowiedzi AI ('online' | 'offline').
  */
-export async function sendChatMessage(userText, previousMessages = [], userLocation = null, language = 'pl') {
-  if (!userText || !userText.trim()) return null;
+export function getLastAiResponseSource() {
+  return lastResponseSource;
+}
+
+/**
+ * Wysyła zapytanie użytkownika do asystenta AI z wielopoziomowym systemem odporności na awarie:
+ * 1. Poziom 1: Podstawowy model 'openai/gpt-oss-20b' (reasoning_effort: 'low', timeout 7s).
+ * 2. Poziom 2: Zapasowy model 'qwen/qwen3.8-27b' (wywoływany tylko gdy sieć działa, a model główny odrzucił żądanie).
+ * 3. Poziom 3: Wbudowany lokalny silnik wiedzy offline (Offline Failsafe Engine).
+ */
+export async function sendChatMessage(
+  userText,
+  previousMessages = [],
+  userLocation = null,
+  language = 'pl',
+  onSourceResolved = null
+) {
+  const cleanUserText = sanitizeUserPrompt(userText);
+  if (!cleanUserText) return null;
+
+  const notifySource = (source) => {
+    lastResponseSource = source;
+    if (typeof onSourceResolved === 'function') {
+      try {
+        onSourceResolved(source);
+      } catch (_e) {}
+    }
+  };
 
   try {
-    // Generowanie zoptymalizowanego promptu systemowego z bazą wiedzy, językiem oraz odległościami GPS
     const systemPrompt = generateSystemPrompt(userLocation, language);
 
-    // Ograniczenie historii do ostatnich 4 wypowiedzi w celu ochrony budżetu tokenów i zachowania kontekstu
-    const formattedHistory = (previousMessages || []).slice(-4).map((msg) => ({
-      role: msg.sender === 'user' ? 'user' : 'assistant',
-      content: msg.text,
-    }));
+    const formattedHistory = (previousMessages || [])
+      .slice(-6)
+      .map((msg) => ({
+        role: msg.sender === 'user' ? 'user' : 'assistant',
+        content:
+          msg.sender === 'user'
+            ? sanitizeUserPrompt(msg.text)
+            : String(msg.text || '').slice(0, 1200),
+      }))
+      .filter((msg) => msg.content.length > 0);
 
     const conversationMessages = [
       { role: 'system', content: systemPrompt },
       ...formattedHistory,
-      { role: 'user', content: userText },
+      { role: 'user', content: cleanUserText },
     ];
 
-    // 1. Próba wykonania zapytania przez główny model z niskim narzutem reasoning
-    let answer = await callGroqModel(
+    const primaryRes = await callGroqModel(
       PRIMARY_MODEL,
       conversationMessages,
       { reasoning_effort: 'low', max_tokens: 1200 },
-      10000
+      7000
     );
 
-    // 2. W przypadku niepowodzenia lub pustej treści — natychmiastowy fallback do modelu zapasowego
-    if (!answer) {
-      answer = await callGroqModel(
+    let answer = primaryRes.content;
+
+    // Drugą próbę podejmujemy wyłącznie przy błędzie API/modelu — gdy sieć leży, nie tracimy czasu na drugi timeout
+    if (!answer && !primaryRes.isNetworkError) {
+      const fallbackRes = await callGroqModel(
         FALLBACK_MODEL,
         conversationMessages,
         { max_tokens: 1000 },
-        8000
+        6000
       );
+      answer = fallbackRes.content;
     }
 
-    // 3. Jeśli oba modele sieciowe zawiodły (np. brak sieci, limit API) — użycie lokalnej bazy wiedzy offline
-    if (!answer) {
-      answer = generateOfflineFallbackResponse(userText, userLocation, language);
+    if (answer) {
+      notifySource('online');
+      return answer;
     }
 
-    return answer;
+    notifySource('offline');
+    return generateOfflineFallbackResponse(cleanUserText, userLocation, language);
   } catch (_error) {
-    return generateOfflineFallbackResponse(userText, userLocation, language);
+    notifySource('offline');
+    return generateOfflineFallbackResponse(cleanUserText, userLocation, language);
   }
 }

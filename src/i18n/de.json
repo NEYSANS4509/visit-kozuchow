@@ -21,17 +21,9 @@
     "detail": "Details"
   },
   "welcome": {
-    "badge": "OFFIZIELLER STADTFÜHRER",
-    "title": "Entdecken Sie die Geheimnisse von",
-    "titleCity": "Kożuchów (Freystadt)",
-    "subtitle": "Über 700 Jahre faszinierende Geschichte, intakte Stadtmauern, Piastenschloss und interaktiver KI-Reisebegleiter.",
-    "startBtn": "Rundgang starten",
-    "features": {
-      "monuments": "12 einzigartige Baudenkmäler",
-      "audio": "Audioguide-Sprachausgabe",
-      "map": "Satellitengestützte GPS-Karte",
-      "ai": "Echtzeit-KI-Reisebegleiter"
-    }
+    "testBadge": "TESTVERSION",
+    "testDisclaimer": "App in aktiver Entwicklung — Funktionen und Inhalte können sich ändern.",
+    "castleIllustration": "Illustration von Schloss Kożuchów"
   },
   "explore": {
     "searchPlaceholder": "Denkmäler, Straßen, Sehenswürdigkeiten...",
@@ -42,41 +34,46 @@
       "memorials": "Gedenkstätten",
       "architecture": "Architektur"
     },
-    "aiBannerTitle": "Virtueller KI-Reiseleiter",
-    "aiBannerDesc": "Fragen Sie nach Stadtgeschichte, individuellen Routen oder Restaurants",
-    "aiBannerBtn": "Chat starten",
-    "qrBannerTitle": "QR-Codes vor Ort scannen",
-    "qrBannerDesc": "Scannen Sie die Infotafel am Denkmal, um den Audioguide direkt zu starten",
+    "sortByNearest": "In meiner Nähe",
+    "sortDefault": "Standard",
     "placesCount": "{{count}} Sehenswürdigkeiten in Kożuchów",
     "noResults": "Keine Sehenswürdigkeiten für diese Suchkriterien gefunden.",
     "clearSearch": "Suche zurücksetzen",
     "favorites": "Favoriten",
     "favoritesEmpty": "Noch keine Favoriten gespeichert",
     "favoritesEmptySub": "Tippen Sie auf das Lesezeichensymbol eines Denkmals, um es zu Ihrer Route hinzuzufügen.",
+    "buildFavoritesRoute": "Route aus Favoriten auf Karte planen ({{count}} Pkt.)",
+    "addFavorite": "{{title}} zu Favoriten hinzufügen",
+    "removeFavorite": "{{title}} aus Favoriten entfernen",
+    "openCardHint": "Öffnet die Detailseite mit Fotogalerie und Audioguide",
+    "openSettingsHint": "Öffnet Einstellungen für Darstellung, Sprache und Barrierefreiheit",
+    "openLegalLabel": "Nutzungsbedingungen & Datenschutz",
+    "openLegalHint": "Öffnet die rechtlichen Hinweise",
     "mapFullScreen": "Vollbild",
     "mapGpsTitle": "Kożuchów von oben (GPS)",
     "mapTapToOpen": "Tippen, um die interaktive Karte zu öffnen",
     "minutes": "Min.",
-    "wheelchair": "Barrierefrei"
+    "wheelchair": "Barrierefrei",
+    "viewCarousel": "Karussellansicht",
+    "viewList": "Listenansicht"
   },
   "map": {
-    "filterAll": "Alle",
-    "filterMonuments": "Denkmäler",
-    "filterNature": "Parks",
     "myLocation": "Mein Standort",
     "openRoutePlanner": "Route planen",
     "activeRouteTitle": "Aktiver Rundweg",
     "routeStop": "STATION {{current}} VON {{total}}",
+    "prevStop": "Vorherige Station",
     "nextStop": "Nächste Station",
     "endRoute": "Beenden",
     "shareRoute": "Route teilen",
+    "shareRouteTitle": "Rundweg durch Kożuchów",
+    "shareRouteHeader": "Rundweg durch Kożuchów ({{count}} Stationen, Strecke {{dist}}):",
+    "compassBearing": "Richtung: {{dir}} ({{deg}}°)",
+    "navigateExternal": "Route",
     "distance": "Strecke",
     "duration": "Dauer",
     "stops": "Stationen",
     "planCustomRoute": "Eigene Route zusammenstellen",
-    "quickRoutes": "Vorgeschlagene Routen:",
-    "classicRoute": "Klassische Runde (1 Std.)",
-    "fullRoute": "Große Tour aller Denkmäler (2,5 Std.)",
     "customRouteTab": "Eigene Route",
     "aiRoutesTab": "KI-Routen",
     "selectPlacesTitle": "Wählen Sie Orte zum Besuchen:",
@@ -85,8 +82,27 @@
     "loadRoute": "Diese Route laden",
     "routePts": "Pkt.",
     "applyRoute": "Route übernehmen",
-    "satelliteView": "Satellit",
-    "standardView": "Karte"
+    "autoSortedByGps": "Die Stationen werden automatisch als kürzester Rundweg ab Ihrem GPS-Standort sortiert.",
+    "arrivedBadge": "Sie sind da!",
+    "openStopDetailHint": "Zentriert die Karte auf dieser Station und öffnet die Details",
+    "presets": {
+      "preset_1h": {
+        "title": "Kurzer Stadtrundgang (~1 Std.)",
+        "subtitle": "Wichtigste Denkmäler im Stadtzentrum"
+      },
+      "preset_1_5h": {
+        "title": "Festungs- & Geheimnisroute (~1,5 Std.)",
+        "subtitle": "Schloss, Stadtmauer, Türme und verborgene Details"
+      },
+      "preset_2h": {
+        "title": "Sakral- & Gedenkstättenroute (~2 Std.)",
+        "subtitle": "Kirchen, Lapidarium und historische Friedhöfe"
+      },
+      "preset_2_5h": {
+        "title": "Große Freystädter Rundtour (~2,5 Std.)",
+        "subtitle": "Umfassende Besichtigung der gesamten Altstadt"
+      }
+    }
   },
   "detail": {
     "tabs": {
@@ -97,68 +113,128 @@
     },
     "listenAudio": "Audioguide anhören",
     "stopAudio": "Wiedergabe stoppen",
+    "listenPill": "Anhören",
+    "stopPill": "Stopp",
+    "pausePill": "Pause",
+    "resumePill": "Weiter",
+    "pauseAudio": "Audioguide pausieren",
+    "resumeAudio": "Audioguide fortsetzen",
+    "locatedIn": "In: {{parent}}",
+    "audioHint": "Startet oder stoppt die gesprochene Beschreibung",
     "showOnMap": "Auf der Karte zeigen",
+    "navigateExternal": "Fußgängerroute",
+    "zoomPhotoHint": "Foto antippen für Vollbildansicht",
+    "doubleTapZoom": "Doppeltippen zum Vergrößern oder Verkleinern",
     "openingHours": "Öffnungszeiten",
     "address": "Adresse",
     "duration": "Besichtigungsdauer",
+    "accessibilityTitle": "Barrierefreiheit",
     "wheelchairAccessible": "Für Rollstuhlfahrende zugänglich",
     "wheelchairNotAccessible": "Bauliche Barrieren vorhanden (Stufen)",
+    "qrCodeLabel": "QR-Tafelcode",
     "roomsTitle": "Räume & Ausstellungen",
     "funFactTitle": "Wussten Sie schon?",
     "shareTitle": "Sehenswürdigkeit teilen"
+  },
+  "legal": {
+    "privacyTab": "Datenschutz",
+    "termsTab": "Nutzungsbedingungen",
+    "closeLabel": "Rechtliche Hinweise schließen",
+    "privacyTitle": "Datenschutzerklärung „Visit Kożuchów”",
+    "privacyUpdated": "Letzte Aktualisierung: November 2026",
+    "p1Title": "1. Charakter der App & keine Benutzerkonten",
+    "p1Body": "Die mobile App „Visit Kożuchów” ist ein bildungsorientierter Offline-First-Stadtführer. Sie erfordert keine Registrierung, erstellt keine Nutzerprofile und erhebt keine personenbezogenen Daten.",
+    "p2Title": "2. Geräteberechtigungen",
+    "p2CameraLabel": "Kamera:",
+    "p2CameraBody": "Wird ausschließlich lokal in Echtzeit zum Scannen von QR-Tafeln an Denkmälern verwendet. Es werden keine Fotos gespeichert oder übertragen.",
+    "p2GpsLabel": "Standort (GPS):",
+    "p2GpsBody": "Wird während der aktiven Nutzung lokal auf dem Gerät verarbeitet, um Entfernungen zu berechnen und die Karte zu zentrieren.",
+    "p3Title": "3. KI-Reiseführer (Online-Funktion)",
+    "p3Body": "Im Online-Modus werden im KI-Chat eingegebene Fragen sowie ungefähre Entfernungen zu Sehenswürdigkeiten verschlüsselt über HTTPS an eine externe Sprachmodell-Schnittstelle (Groq API) gesendet, ausschließlich um die Antwort zu generieren. Der Chatverlauf wird lokal auf dem Gerät gespeichert.",
+    "p4Title": "4. Lokaler Speicher",
+    "p4Body": "Favoriten, Spracheinstellungen, Design und Chatverlauf werden ausschließlich lokal auf dem Gerät (SQLite) gespeichert und können jederzeit gelöscht werden.",
+    "termsTitle": "Nutzungsbedingungen „Visit Kożuchów”",
+    "termsVersion": "Dokumentversion: 1.1 (2026)",
+    "t1Title": "§ 1. Allgemeine Bestimmungen",
+    "t1Body1": "1. Diese Bedingungen regeln die Nutzung des kostenlosen mobilen Stadtführers durch Kożuchów (Freystadt).",
+    "t1Body2": "2. Die Nutzung der App ist kostenlos und freiwillig.",
+    "t2Title": "§ 2. Sicherheit beim Stadtrundgang",
+    "t2Body1": "1. Bitte achten Sie bei der Nutzung von Karte, QR-Scanner und Audioguide auf den Straßenverkehr, Stufen, Wehrmauern und den historischen Stadtgraben.",
+    "t2Body2": "2. Antworten des KI-Reiseführers dienen der Orientierung; bitte prüfen Sie Öffnungszeiten vor Ort an den Denkmälern.",
+    "t3Title": "§ 3. Urheberrecht",
+    "t3Body": "Historische Texte, Routenbeschreibungen und Fotografien sind Eigentum der Projektautoren oder werden im Rahmen der zulässigen Bildungsnutzung verwendet."
   },
   "qr": {
     "title": "QR-Code scannen",
     "subtitle": "Richten Sie Ihre Kamera auf das Schild an der Sehenswürdigkeit",
     "cameraPermission": "Kamerazugriff ist erforderlich, um Denkmal-QR-Codes zu scannen.",
     "grantPermission": "Berechtigung erteilen",
+    "checkingPermissions": "Kameraberechtigungen werden geprüft...",
     "scanSuccess": "Sehenswürdigkeit erfolgreich erkannt!",
-    "scanFailed": "Der QR-Code gehört zu keinem bekannten Denkmal in Kożuchów."
+    "scanFailed": "Der QR-Code gehört zu keinem bekannten Denkmal in Kożuchów.",
+    "torchOn": "Taschenlampe ausschalten",
+    "torchOff": "Taschenlampe einschalten",
+    "manualEntryBtn": "Code manuell eingeben",
+    "manualTitle": "Manuelle Code-Eingabe",
+    "manualDesc": "Geben Sie den Code von der Infotafel am Denkmal ein (z. B. KZ-01-PLACE) oder wählen Sie ein Beispiel:",
+    "manualPlaceholder": "z. B. KZ-01-PLACE",
+    "manualSubmit": "Denkmal öffnen"
   },
   "settings": {
     "title": "Einstellungen",
-    "themeSection": "Erscheinungsbild & Design",
-    "themeDesc": "Wählen Sie Ihr bevorzugtes App-Design:",
+    "themeSection": "Darstellung",
     "themeSystem": "System",
     "themeLight": "Hell",
     "themeDark": "Dunkel",
-    "languageSection": "App-Sprache",
-    "languageDesc": "Wählen Sie die Sprache für Oberfläche, Audioguide und KI-Assistenten:",
-    "languages": {
-      "pl": "Polski (Polnisch)",
-      "en": "English (Englisch)",
-      "de": "Deutsch"
-    },
-    "accessibilitySection": "Digitale Barrierefreiheit (WCAG 2.1)",
-    "colorBlind": "Modus für Farbenblinde",
-    "colorBlindDesc": "Ersetzt kritische Farbkombinationen durch barrierefreie Paletten.",
+    "languageSection": "Sprache",
+    "accessibilitySection": "Barrierefreiheit",
+    "colorBlind": "Farbenblind-Modus",
+    "colorBlindDesc": "Angepasste Farbpalette und deutlichere Statusanzeigen.",
     "highContrast": "Hoher Kontrast",
-    "highContrastDesc": "Erhöhter Textkontrast (WCAG AAA) und klare Begrenzungslinien.",
+    "highContrastDesc": "Stärkerer Textkontrast und klare Kartenrahmen.",
     "largeText": "Größerer Text",
-    "largeTextDesc": "Vergrößert die Grundschriftart in der gesamten App um 25 %.",
-    "reduceMotion": "Reduzierte Bewegung",
-    "reduceMotionDesc": "Ruhigere Bildwechsel für Personen mit Kinetose.",
+    "largeTextDesc": "Vergrößert die Schrift in der gesamten App um 25 %.",
+    "reduceMotion": "Bewegung reduzieren",
+    "reduceMotionDesc": "Reduziert Übergänge und Animationen der Oberfläche.",
+    "ttsSpeed": "Sprechgeschwindigkeit",
+    "ttsSpeedDesc": "Tempo für den Audioguide und KI-Sprachausgabe anpassen.",
     "resetBtn": "Barrierefreiheit zurücksetzen",
-    "infoSection": "Über die App",
-    "appTagline": "Offizieller mobiler Reiseführer für Kożuchów",
-    "footerBuild": "Visit Kożuchów • Version 1.0",
-    "footerStandard": "Entwickelt nach den Richtlinien WCAG 2.1 Stufe AA"
+    "infoSection": "Info",
+    "appTagline": "Mobiler Stadtführer durch Kożuchów",
+    "legal": "Nutzungsbedingungen & Datenschutz",
+    "clearDataBtn": "Gespeicherte Daten löschen",
+    "clearDataDesc": "Löscht Favoriten, KI-Chatverlauf und zwischengespeicherte GPS-Daten.",
+    "clearDataTitle": "Lokale Daten löschen?",
+    "clearDataConfirm": "Ihre gespeicherten Favoriten, der KI-Chatverlauf und der GPS-Cache werden dauerhaft gelöscht.",
+    "clearDataAction": "Löschen",
+    "clearDataDoneTitle": "Daten gelöscht",
+    "clearDataDoneMsg": "Alle lokal gespeicherten Nutzerdaten wurden gelöscht.",
+    "version": "Version {{version}}"
   },
   "chat": {
     "title": "KI-Reiseführer",
     "subtitle": "Experte für die Geschichte von Freystadt/Kożuchów",
+    "gpsActive": "Live-GPS Aktiv",
+    "onlineBadge": "KI Online",
+    "offlineBadge": "Offline-Modus",
+    "welcomeMessage": "Hallo! Ich bin dein KI-Reiseleiter für Kożuchów mit GPS-Standort. Frag mich nach historischen Geheimnissen, Routen oder Restaurants!",
     "placeholder": "Stellen Sie eine Frage zu Kożuchów...",
     "send": "Senden",
+    "clearChat": "Neuer Chat",
     "thinking": "Der Reiseführer formuliert die Antwort...",
     "quickPrompts": [
-      "Was lohnt sich in 1 Stunde?",
-      "Erzähle vom verborgenen Schlossturm",
-      "Wo kann man hier gut essen?",
-      "Warum ist die Stadtmauer einmalig?"
+      "Rundgang 1 Stunde",
+      "Rundgang 2 Stunden",
+      "Wo kann ich essen?",
+      "Geheimnis des Schlossturms",
+      "Stadtmauer und Stadtgraben",
+      "Lapidarium der Grabmalkunst"
     ],
     "openPlace": "Öffnen: {{title}}",
     "showRoute": "Route auf Karte anzeigen ({{count}} Punkte)",
     "speakAnswer": "Antwort vorlesen lassen",
+    "listenShort": "Anhören",
+    "stopSpeaking": "Stopp",
     "fallbackError": "Entschuldigung, derzeit konnte keine Antwort generiert werden. Bitte fragen Sie erneut."
   },
   "places": {
@@ -204,7 +280,7 @@
     },
     "place_06": {
       "title": "Marktplatz und Rathaus",
-      "category": "Baudenkmäler",
+      "category": "Architektur",
       "shortDescription": "Historischer Marktplatz mit gotisch-klassizistischem Rathaus und Bierkellern.",
       "fullDescription": "Der Marktplatz von Kożuchów wurde im 13. Jahrhundert nach einem regelmäßigen Schachbrettmuster angelegt. In seinem Zentrum steht das Rathaus mit gotischem Ursprung, das nach Stadtbränden im Renaissance- und klassizistischen Stil erneuert wurde. Unter dem Marktplatz erstrecken sich ausgedehnte Gewölbekeller, in denen das Freystädter Bier lagerte.",
       "funFact": "Das Freystädter Bier war im 15. Jahrhundert so berühmt, dass es an die Fürstenhöfe in Glogau und Breslau exportiert wurde!",
@@ -236,7 +312,7 @@
     },
     "place_10": {
       "title": "Heilig-Geist-Kirche",
-      "category": "Baudenkmäler",
+      "category": "Architektur",
       "shortDescription": "Mittelalterliche Hospitalkirche von der Wende des 13. und 14. Jahrhunderts.",
       "fullDescription": "Die Heilig-Geist-Kirche ist eine gotische Hospitalkirche aus dem 14. Jahrhundert, die für ein Spital vor den Toren der Stadt gestiftet wurde. Sie ist das einzige erhaltene Zeugnis des mittelalterlichen Hospitalwesens in der Region und besitzt ein spätgotisches Netzgewölbe.",
       "funFact": "Mittelalterliche Spitäler dienten nicht nur als Krankenhäuser, sondern vor allem als Herbergen und Asyle für Pilger und Bedürftige!",
@@ -257,6 +333,26 @@
       "fullDescription": "Der historische Wasserturm von 1908 steht auf dem höchsten Punkt der Stadt (112 m ü. M.) und ragt fast 39 Meter empor. Errichtet aus rotem Klinkermauerwerk im neugotisch-jugendstiligen Übergangsstil, beherbergt er einen stählernen Intze-Behälter mit 150 m³ Fassungsvermögen.",
       "funFact": "Dank der Lage auf dem höchsten Hügel wurde der Wasserdruck im Leitungsnetz rein durch Schwerkraft ohne elektrische Pumpen erzeugt!",
       "openingHours": "Außenansicht rund um die Uhr zugänglich"
+    }
+  },
+  "rooms": {
+    "room_01": {
+      "title": "Rittersaal",
+      "category": "Ausstellungen",
+      "shortDescription": "Repräsentativer Hauptsaal mit historischer Waffenkammer und Ritterwappen.",
+      "fullDescription": "Der Rittersaal im Schloss Kożuchów erinnert an die militärische Macht des Herzogtums Glogau und die piastische Wehrtradition. Er würdigt die Garnison des Prinzen Sigismund Jagiello, der das Raubrittertum in der Region bekämpfte. Gezeigt werden Nachbildungen mittelalterlicher Rüstungen, Waffen, Wappenschilde sowie die Geschichte der standhaften Verteidigung während der Belagerung durch Herzog Johann II. im Jahr 1488.",
+      "funFact": "Während der Belagerung von 1488 hielt die Schlossbesatzung wochenlang Söldnerangriffen stand, obwohl ein Großbrand die Stadt verwüstete.",
+      "openingHours": "09:00 - 17:00 Uhr (Kulturzentrum „Zamek“)",
+      "address": "Schloss – 1. Obergeschoss"
+    },
+    "room_02": {
+      "title": "Heimatstube (Regionalkammer)",
+      "category": "Ausstellungen",
+      "shortDescription": "Museumssammlungen und Erinnerungsstücke ehemaliger Stadtbewohner.",
+      "fullDescription": "Die Heimatstube bewahrt Sachzeugnisse der Kulturgeschichte von Kożuchów (Freystadt) und Umgebung: historische Stadturkunden, Handwerkswerkzeuge, Relikte der städtischen Münzstätte sowie Vorkriegschroniken.",
+      "funFact": "Im mittelalterlichen Freystadt (Kożuchów) prägte eine eigene herzogliche und städtische Münzstätte silberne Heller!",
+      "openingHours": "09:00 - 17:00 Uhr (Kulturzentrum „Zamek“)",
+      "address": "Schloss – Ostflügel"
     }
   }
 }

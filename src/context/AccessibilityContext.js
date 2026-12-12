@@ -1,11 +1,21 @@
 // src/context/AccessibilityContext.js
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { AccessibilityInfo, useColorScheme } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors as defaultColors, darkColors } from '../theme/colors';
+import {
+  STORAGE_KEYS,
+  DEFAULT_A11Y_PREFERENCES,
+  getThemeModeSync,
+  saveThemeMode,
+  getA11yPreferencesSync,
+  saveA11yPreferences,
+  normalizeA11yPreferences,
+  isValidThemeMode,
+  isValidTtsRate,
+  migrateLegacyKeyIfNeeded,
+} from '../services/storageService';
 
-const THEME_STORAGE_KEY = '@visit_kozuchow_theme';
-const A11Y_STORAGE_KEY = '@visit_kozuchow_a11y';
+const DEFAULT_A11Y_STATE = DEFAULT_A11Y_PREFERENCES;
 
 /**
  * Kontekst dostępności cyfrowej (WCAG 2.1 AA) oraz personalizacji motywu dla całej aplikacji Visit Kożuchów.
@@ -17,19 +27,20 @@ const AccessibilityContext = createContext(null);
  */
 const HIGH_CONTRAST_COLORS = {
   ...defaultColors,
-  primary: '#004B87', // Głęboki granat o kontraście > 7.5:1 na białym tle
+  primary: '#004B87',
+  onPrimary: '#FFFFFF',
   primaryLight: '#DCEBFA',
-  primaryAccessible: '#002E54', // Kontrast > 10:1
+  primaryAccessible: '#002E54',
   white: '#FFFFFF',
-  textPrimary: '#000000', // Czerń absolutna (kontrast 21:1)
+  textPrimary: '#000000',
   textSecondary: '#111827',
   textDark: '#000000',
   textMuted: '#1F2937',
-  borderLight: '#000000', // Wyraźne czarne obramowania dla elementów interfejsu
+  borderLight: '#000000',
   borderMuted: '#374151',
   surfaceMuted: '#CBD5E1',
   backgroundLight: '#FFFFFF',
-  danger: '#991B1B', // Bardzo ciemna czerwień o wysokim kontraście
+  danger: '#991B1B',
   dangerSoft: '#FEE2E2',
   dangerText: '#7F1D1D',
   highContrastBorder: '#000000',
@@ -40,36 +51,40 @@ const HIGH_CONTRAST_COLORS = {
  */
 const DARK_HIGH_CONTRAST_COLORS = {
   ...darkColors,
-  primary: '#67E8F9', // Jasny cyjan o maksymalnym kontraście na czerni
+  primary: '#67E8F9',
+  onPrimary: '#000000',
   primaryLight: '#164E63',
   primaryAccessible: '#67E8F9',
-  white: '#0B0F19', // Głęboka czerń jako tło kart
-  textPrimary: '#FFFFFF', // Czysta biel
+  white: '#1E1E1E',
+  textPrimary: '#FFFFFF',
   textSecondary: '#F1F5F9',
   textDark: '#FFFFFF',
   textMuted: '#E2E8F0',
-  borderLight: '#FFFFFF', // Białe ostre krawędzie
-  borderMuted: '#CBD5E1',
-  surfaceMuted: '#1E293B',
-  backgroundLight: '#000000', // Czerń absolutna tła
+  borderLight: '#FFFFFF',
+  borderMuted: '#4A4A4A',
+  surfaceMuted: '#242424',
+  backgroundLight: '#000000',
   danger: '#FCA5A5',
   dangerSoft: '#7F1D1D',
   dangerText: '#FEF2F2',
+  aiAccent: '#67E8F9',
   highContrastBorder: '#FFFFFF',
 };
 
 /**
- * Paleta bezpieczna dla osób z zaburzeniami rozpoznawania barw w trybie jasnym (daltonizm: deuteranopia, protanopia, tritanopia).
+ * Paleta bezpieczna dla osób z zaburzeniami rozpoznawania barw w trybie jasnym.
  */
 const COLOR_BLIND_COLORS = {
   ...defaultColors,
-  primary: '#0D6EFD', // Wyrazisty szafir
+  primary: '#0D6EFD',
+  onPrimary: '#FFFFFF',
   primaryAccessible: '#0A58CA',
-  success: '#0284C7', // Zastępuje zieleń wyrazistym błękitem lazurowym
-  warning: '#D97706', // Ciepły bursztyn
-  danger: '#C026D3', // Fuksja / purpura zamiast tradycyjnej czerwieni
+  success: '#0284C7',
+  warning: '#D97706',
+  danger: '#C026D3',
   dangerSoft: '#FAE8FF',
   dangerText: '#86198F',
+  aiAccent: '#0D6EFD',
 };
 
 /**
@@ -78,77 +93,87 @@ const COLOR_BLIND_COLORS = {
 const DARK_COLOR_BLIND_COLORS = {
   ...darkColors,
   primary: '#38BDF8',
+  onPrimary: '#0E0F14',
   primaryAccessible: '#38BDF8',
   success: '#38BDF8',
   warning: '#FBBF24',
   danger: '#E879F9',
   dangerSoft: '#4A044E',
   dangerText: '#F0ABFC',
+  aiAccent: '#38BDF8',
+};
+
+const persistA11y = (updated) => {
+  saveA11yPreferences(updated);
 };
 
 /**
  * Dostawca kontekstu dostępności (AccessibilityProvider).
- * Umożliwia dynamiczne przełączanie:
- * 1. Motywu wyglądu (systemowy / jasny / ciemny)
- * 2. Trybu dla daltonistów
- * 3. Trybu wysokiego kontrastu (7:1 / WCAG AAA)
- * 4. Powiększonego tekstu (+25%)
- * 5. Trybu redukcji ruchu / spokojnych animacji (WCAG 2.1 - Kryterium 2.3.3)
+ * Wczytuje zapisany motyw i flagi dostępności synchronicznie w 0 ms z natywnej bazy SQLite,
+ * eliminując migotanie motywu przy starcie aplikacji oraz zachowując pełną migrację z AsyncStorage.
  */
 export function AccessibilityProvider({ children }) {
   const systemColorScheme = useColorScheme();
-  const [themeMode, setThemeModeState] = useState('system'); // 'system' | 'light' | 'dark'
-  const [colorBlindMode, setColorBlindMode] = useState(false);
-  const [highContrast, setHighContrast] = useState(false);
-  const [largeText, setLargeText] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [themeMode, setThemeModeState] = useState(() => getThemeModeSync() || 'system'); // 'system' | 'light' | 'dark'
+  const [a11y, setA11y] = useState(() => getA11yPreferencesSync() || DEFAULT_A11Y_STATE);
 
-  // Wczytanie zapisanych preferencji motywu i ułatwień dostępu z pamięci urządzenia
+  // Jednorazowa migracja ze starszego AsyncStorage oraz nasłuchiwanie systemowej opcji Reduce Motion
   useEffect(() => {
     let isMounted = true;
+
     (async () => {
       try {
-        const [savedTheme, savedA11y] = await Promise.all([
-          AsyncStorage.getItem(THEME_STORAGE_KEY),
-          AsyncStorage.getItem(A11Y_STORAGE_KEY),
-        ]);
-        if (isMounted && savedTheme && ['system', 'light', 'dark'].includes(savedTheme)) {
-          setThemeModeState(savedTheme);
+        const osReduceMotion = await AccessibilityInfo.isReduceMotionEnabled().catch(() => false);
+        if (!isMounted) return;
+
+        if (getThemeModeSync() === null) {
+          await migrateLegacyKeyIfNeeded(STORAGE_KEYS.THEME, (savedTheme) => {
+            if (isMounted && isValidThemeMode(savedTheme)) {
+              setThemeModeState(savedTheme);
+            }
+          });
         }
-        if (isMounted && savedA11y) {
-          const parsed = JSON.parse(savedA11y);
-          if (parsed.colorBlindMode !== undefined) setColorBlindMode(parsed.colorBlindMode);
-          if (parsed.highContrast !== undefined) setHighContrast(parsed.highContrast);
-          if (parsed.largeText !== undefined) setLargeText(parsed.largeText);
-          if (parsed.reduceMotion !== undefined) setReduceMotion(parsed.reduceMotion);
+
+        const existingA11y = getA11yPreferencesSync();
+        if (existingA11y === null) {
+          const migrated = await migrateLegacyKeyIfNeeded(STORAGE_KEYS.A11Y, (rawA11y) => {
+            if (!isMounted) return;
+            try {
+              const parsed = JSON.parse(rawA11y);
+              const normalized = normalizeA11yPreferences({
+                ...parsed,
+                reduceMotion:
+                  typeof parsed?.reduceMotion === 'boolean'
+                    ? parsed.reduceMotion
+                    : Boolean(osReduceMotion),
+              });
+              setA11y(normalized);
+              saveA11yPreferences(normalized);
+            } catch (_e) {}
+          });
+
+          if (!migrated && isMounted && osReduceMotion) {
+            setA11y((prev) => {
+              const next = { ...prev, reduceMotion: true };
+              saveA11yPreferences(next);
+              return next;
+            });
+          }
         }
       } catch (_e) {
         // Cicha obsługa błędów odczytu pamięci
       }
     })();
 
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Automatyczne wykrycie systemowych preferencji redukcji ruchu użytkownika
-  useEffect(() => {
-    let isMounted = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (isMounted && enabled) {
-          setReduceMotion(true);
-        }
-      })
-      .catch(() => {});
-
-    const subscription = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      (enabled) => {
-        if (isMounted) setReduceMotion(enabled);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      if (isMounted) {
+        setA11y((prev) => {
+          const next = { ...prev, reduceMotion: Boolean(enabled) };
+          persistA11y(next);
+          return next;
+        });
       }
-    );
+    });
 
     return () => {
       isMounted = false;
@@ -156,7 +181,6 @@ export function AccessibilityProvider({ children }) {
     };
   }, []);
 
-  // Wyliczanie czy aktualnie aktywny jest tryb ciemny
   const isDarkMode = useMemo(() => {
     if (themeMode === 'system') {
       return systemColorScheme === 'dark';
@@ -164,68 +188,58 @@ export function AccessibilityProvider({ children }) {
     return themeMode === 'dark';
   }, [themeMode, systemColorScheme]);
 
-  // Zmiana i trwałe zapisanie wybranego motywu
-  const setThemeMode = async (mode) => {
-    if (!['system', 'light', 'dark'].includes(mode)) return;
+  const setThemeMode = useCallback((mode) => {
+    if (!isValidThemeMode(mode)) return;
     setThemeModeState(mode);
-    try {
-      await AsyncStorage.setItem(THEME_STORAGE_KEY, mode);
-    } catch (_e) {}
-  };
+    saveThemeMode(mode);
+  }, []);
 
-  // Pomocniczy zapis stanu opcji dostępności
-  const persistA11y = async (updated) => {
-    try {
-      await AsyncStorage.setItem(A11Y_STORAGE_KEY, JSON.stringify(updated));
-    } catch (_e) {}
-  };
-
-  // Przełączniki poszczególnych opcji z utrwaleniem w pamięci
-  const toggleColorBlindMode = () => {
-    setColorBlindMode((prev) => {
-      const next = !prev;
-      persistA11y({ colorBlindMode: next, highContrast, largeText, reduceMotion });
+  const updateField = useCallback((field, valueOrUpdater) => {
+    setA11y((prev) => {
+      const nextVal =
+        typeof valueOrUpdater === 'function' ? valueOrUpdater(prev[field]) : Boolean(valueOrUpdater);
+      const next = { ...prev, [field]: nextVal };
+      persistA11y(next);
       return next;
     });
-  };
+  }, []);
 
-  const toggleHighContrast = () => {
-    setHighContrast((prev) => {
-      const next = !prev;
-      persistA11y({ colorBlindMode, highContrast: next, largeText, reduceMotion });
+  const toggleColorBlindMode = useCallback(
+    () => updateField('colorBlindMode', (v) => !v),
+    [updateField]
+  );
+  const toggleHighContrast = useCallback(
+    () => updateField('highContrast', (v) => !v),
+    [updateField]
+  );
+  const toggleLargeText = useCallback(
+    () => updateField('largeText', (v) => !v),
+    [updateField]
+  );
+  const toggleReduceMotion = useCallback(
+    () => updateField('reduceMotion', (v) => !v),
+    [updateField]
+  );
+
+  const setTtsRate = useCallback((rate) => {
+    const numericRate = Number(rate);
+    if (!isValidTtsRate(numericRate)) return;
+    setA11y((prev) => {
+      if (prev.ttsRate === numericRate) return prev;
+      const next = { ...prev, ttsRate: numericRate };
+      persistA11y(next);
       return next;
     });
-  };
+  }, []);
 
-  const toggleLargeText = () => {
-    setLargeText((prev) => {
-      const next = !prev;
-      persistA11y({ colorBlindMode, highContrast, largeText: next, reduceMotion });
-      return next;
-    });
-  };
+  const resetAccessibilitySettings = useCallback(() => {
+    setA11y(DEFAULT_A11Y_STATE);
+    persistA11y(DEFAULT_A11Y_STATE);
+  }, []);
 
-  const toggleReduceMotion = () => {
-    setReduceMotion((prev) => {
-      const next = !prev;
-      persistA11y({ colorBlindMode, highContrast, largeText, reduceMotion: next });
-      return next;
-    });
-  };
-
-  // Resetowanie wszystkich ułatwień dostępu do wartości domyślnych
-  const resetAccessibilitySettings = () => {
-    setColorBlindMode(false);
-    setHighContrast(false);
-    setLargeText(false);
-    setReduceMotion(false);
-    persistA11y({ colorBlindMode: false, highContrast: false, largeText: false, reduceMotion: false });
-  };
-
-  // Mnożnik rozmiaru czcionki (1.0 = standard, 1.25 = powiększony o 25%)
+  const { colorBlindMode, highContrast, largeText, reduceMotion, ttsRate } = a11y;
   const fontScale = largeText ? 1.25 : 1.0;
 
-  // Dynamicznie wyliczana paleta kolorów na podstawie aktywnego motywu i flag dostępności
   const activeColors = useMemo(() => {
     const basePalette = isDarkMode ? darkColors : defaultColors;
 
@@ -249,13 +263,10 @@ export function AccessibilityProvider({ children }) {
     return basePalette;
   }, [isDarkMode, highContrast, colorBlindMode]);
 
-  /**
-   * Pomocnicza funkcja przeliczająca rozmiar fontu z uwzględnieniem trybu większego tekstu.
-   *
-   * @param {number} baseSize - Bazowy rozmiar fontu w punktach
-   * @returns {number} Przeliczony rozmiar
-   */
-  const getScaledFontSize = (baseSize) => Math.round(baseSize * fontScale);
+  const getScaledFontSize = useCallback(
+    (baseSize) => Math.round(baseSize * fontScale),
+    [fontScale]
+  );
 
   const value = useMemo(
     () => ({
@@ -266,42 +277,43 @@ export function AccessibilityProvider({ children }) {
       highContrast,
       largeText,
       reduceMotion,
+      ttsRate: ttsRate ?? 0.9,
       fontScale,
       colors: activeColors,
       toggleColorBlindMode,
       toggleHighContrast,
       toggleLargeText,
       toggleReduceMotion,
-      setColorBlindMode,
-      setHighContrast,
-      setLargeText,
-      setReduceMotion,
+      setTtsRate,
       resetAccessibilitySettings,
       getScaledFontSize,
     }),
     [
       themeMode,
       isDarkMode,
+      setThemeMode,
       colorBlindMode,
       highContrast,
       largeText,
       reduceMotion,
+      ttsRate,
       fontScale,
       activeColors,
+      toggleColorBlindMode,
+      toggleHighContrast,
+      toggleLargeText,
+      toggleReduceMotion,
+      setTtsRate,
+      resetAccessibilitySettings,
+      getScaledFontSize,
     ]
   );
 
-  return (
-    <AccessibilityContext.Provider value={value}>
-      {children}
-    </AccessibilityContext.Provider>
-  );
+  return <AccessibilityContext.Provider value={value}>{children}</AccessibilityContext.Provider>;
 }
 
 /**
- * Niestandardowy hook ułatwiający dostęp do opcji dostępności cyfrowej i motywu w dowolnym komponencie.
- *
- * @returns {object} Stan i metody kontekstu dostępności
+ * Hook udostępniający stan i metody dostępności cyfrowej oraz motywu.
  */
 export function useAccessibility() {
   const context = useContext(AccessibilityContext);
@@ -314,16 +326,14 @@ export function useAccessibility() {
       highContrast: false,
       largeText: false,
       reduceMotion: false,
+      ttsRate: 0.9,
       fontScale: 1.0,
       colors: defaultColors,
       toggleColorBlindMode: () => {},
       toggleHighContrast: () => {},
       toggleLargeText: () => {},
       toggleReduceMotion: () => {},
-      setColorBlindMode: () => {},
-      setHighContrast: () => {},
-      setLargeText: () => {},
-      setReduceMotion: () => {},
+      setTtsRate: () => {},
       resetAccessibilitySettings: () => {},
       getScaledFontSize: (s) => s,
     };

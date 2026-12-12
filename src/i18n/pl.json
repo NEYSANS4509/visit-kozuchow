@@ -21,17 +21,9 @@
     "detail": "Szczegóły"
   },
   "welcome": {
-    "badge": "OFICJALNY PRZEWODNIK MIEJSKI",
-    "title": "Odkryj tajemnice",
-    "titleCity": "Kożuchowa",
-    "subtitle": "Ponad 700 lat fascynującej historii, unikalne mury obronne, piastowski zamek i interaktywny asystent AI.",
-    "startBtn": "Rozpocznij zwiedzanie",
-    "features": {
-      "monuments": "12 unikalnych zabytków",
-      "audio": "Audioprzewodnik lektora",
-      "map": "Nawigacja satelitarna GPS",
-      "ai": "Przewodnik AI w czasie rzeczywistym"
-    }
+    "testBadge": "WERSJA TESTOWA",
+    "testDisclaimer": "Aplikacja w fazie rozwoju — funkcje oraz treści mogą ulec zmianie.",
+    "castleIllustration": "Ilustracja Zamku w Kożuchowie"
   },
   "explore": {
     "searchPlaceholder": "Szukaj zabytku, ulicy, atrakcji...",
@@ -42,41 +34,46 @@
       "memorials": "Miejsca pamięci",
       "architecture": "Architektura"
     },
-    "aiBannerTitle": "Wirtualny Przewodnik AI",
-    "aiBannerDesc": "Zadaj pytanie o historię, trasę lub najbliższą restaurację",
-    "aiBannerBtn": "Rozmawiaj",
-    "qrBannerTitle": "Skanuj kody QR w mieście",
-    "qrBannerDesc": "Zeskanuj tabliczkę na zabytku, aby natychmiast otworzyć audioprzewodnik",
+    "sortByNearest": "Najbliżej mnie",
+    "sortDefault": "Domyślnie",
     "placesCount": "{{count}} zabytków w Kożuchowie",
     "noResults": "Nie znaleziono zabytków spełniających kryteria.",
     "clearSearch": "Wyczyść wyszukiwanie",
     "favorites": "Ulubione",
     "favoritesEmpty": "Brak zapisanych ulubionych",
     "favoritesEmptySub": "Dotknij ikonę zakładki na dowolnym zabytku, aby dodać go do swojego planu.",
+    "buildFavoritesRoute": "Wyznacz trasę z ulubionych na mapie ({{count}} pkt)",
+    "addFavorite": "Dodaj {{title}} do ulubionych",
+    "removeFavorite": "Usuń {{title}} z ulubionych",
+    "openCardHint": "Otwiera kartę zabytku z galerią i audioprzewodnikiem",
+    "openSettingsHint": "Otwiera ustawienia wyglądu, języka oraz ułatwień dostępu",
+    "openLegalLabel": "Regulamin i polityka prywatności",
+    "openLegalHint": "Otwiera dokumenty prawne aplikacji",
     "mapFullScreen": "Pełny ekran",
     "mapGpsTitle": "Kożuchów z góry (GPS)",
     "mapTapToOpen": "Dotknij, aby przejść do pełnej mapy",
     "minutes": "min",
-    "wheelchair": "Dostępne dla wózków"
+    "wheelchair": "Dostępne dla wózków",
+    "viewCarousel": "Widok karuzeli",
+    "viewList": "Widok listy"
   },
   "map": {
-    "filterAll": "Wszystkie",
-    "filterMonuments": "Zabytki",
-    "filterNature": "Parki",
     "myLocation": "Moja lokalizacja",
     "openRoutePlanner": "Zaplanuj trasę",
     "activeRouteTitle": "Aktywny szlak",
     "routeStop": "PUNKT {{current}} Z {{total}}",
+    "prevStop": "Poprzedni punkt",
     "nextStop": "Następny",
     "endRoute": "Zakończ",
     "shareRoute": "Udostępnij trasę",
+    "shareRouteTitle": "Szlak po Kożuchowie",
+    "shareRouteHeader": "Szlak turystyczny po Kożuchowie ({{count}} pkt, dystans {{dist}}):",
+    "compassBearing": "Kierunek: {{dir}} ({{deg}}°)",
+    "navigateExternal": "Nawiguj",
     "distance": "Dystans",
     "duration": "Czas",
     "stops": "przystanków",
     "planCustomRoute": "Zaplanuj własną trasę",
-    "quickRoutes": "Szybkie propozycje szlaków:",
-    "classicRoute": "Klasyczna pętla (1h)",
-    "fullRoute": "Wszystkie zabytki (2.5h)",
     "customRouteTab": "Własna trasa",
     "aiRoutesTab": "Szlaki AI",
     "selectPlacesTitle": "Wybierz miejsca do odwiedzenia:",
@@ -85,8 +82,27 @@
     "loadRoute": "Wczytaj tę trasę na mapę",
     "routePts": "pkt",
     "applyRoute": "Zatwierdź trasę",
-    "satelliteView": "Satelita",
-    "standardView": "Mapa"
+    "autoSortedByGps": "Kolejność przystanków układa się automatycznie w najkrótszą pętlę spacerową od Twojej pozycji GPS.",
+    "arrivedBadge": "Jesteś na miejscu!",
+    "openStopDetailHint": "Centruje mapę na przystanku i otwiera kartę zabytku",
+    "presets": {
+      "preset_1h": {
+        "title": "Szybki spacer (ok. 1h)",
+        "subtitle": "Kluczowe zabytki centrum miasta"
+      },
+      "preset_1_5h": {
+        "title": "Szlak fortyfikacji i tajemnic (ok. 1.5h)",
+        "subtitle": "Zamek, mury, baszty i ukryte detale"
+      },
+      "preset_2h": {
+        "title": "Szlak sakralny i pamięci (ok. 2h)",
+        "subtitle": "Kościoły, lapidarium i dawne cmentarze"
+      },
+      "preset_2_5h": {
+        "title": "Wielka pętla kożuchowska (ok. 2.5h)",
+        "subtitle": "Kompleksowe zwiedzanie całego grodu"
+      }
+    }
   },
   "detail": {
     "tabs": {
@@ -97,68 +113,128 @@
     },
     "listenAudio": "Odsłuchaj audioprzewodnik",
     "stopAudio": "Zatrzymaj nagranie",
+    "listenPill": "Odsłuchaj",
+    "stopPill": "Zatrzymaj",
+    "pausePill": "Pauza",
+    "resumePill": "Wznów",
+    "pauseAudio": "Wstrzymaj audioprzewodnik",
+    "resumeAudio": "Wznów audioprzewodnik",
+    "locatedIn": "W obiekcie: {{parent}}",
+    "audioHint": "Uruchamia lub zatrzymuje lektora z opisem obiektu",
     "showOnMap": "Pokaż na mapie",
+    "navigateExternal": "Trasa piesza",
+    "zoomPhotoHint": "Dotknij zdjęcie, aby powiększyć na pełnym ekranie",
+    "doubleTapZoom": "Dotknij dwukrotnie, aby przybliżyć lub oddalić",
     "openingHours": "Godziny otwarcia",
     "address": "Adres",
     "duration": "Czas zwiedzania",
+    "accessibilityTitle": "Dostępność obiektu",
     "wheelchairAccessible": "Dostępne dla osób z niepełnosprawnościami",
     "wheelchairNotAccessible": "Obiekt z barierami architektonicznymi (schody)",
+    "qrCodeLabel": "Kod tabliczki QR",
     "roomsTitle": "Sale i ekspozycje wewnętrzne",
     "funFactTitle": "Czy wiesz, że...",
     "shareTitle": "Podziel się zabytkiem"
+  },
+  "legal": {
+    "privacyTab": "Polityka prywatności",
+    "termsTab": "Regulamin",
+    "closeLabel": "Zamknij dokumenty prawne",
+    "privacyTitle": "Polityka Prywatności „Visit Kożuchów”",
+    "privacyUpdated": "Ostatnia aktualizacja: Listopad 2026",
+    "p1Title": "1. Charakter aplikacji i brak kont",
+    "p1Body": "Aplikacja mobilna „Visit Kożuchów” pełni funkcję edukacyjnego przewodnika turystycznego w architekturze Offline-First. Nie wymaga zakładania konta, nie profiluje użytkowników i nie zbiera danych osobowych.",
+    "p2Title": "2. Uprawnienia urządzenia",
+    "p2CameraLabel": "Kamera:",
+    "p2CameraBody": "Używana wyłącznie lokalnie do odczytu kodów QR na tabliczkach zabytków. Obraz nie jest zapisywany ani wysyłany na serwery.",
+    "p2GpsLabel": "Lokalizacja (GPS):",
+    "p2GpsBody": "Przetwarzana na urządzeniu w celu obliczania dystansu do zabytków i centrowania mapy podczas otwartej aplikacji.",
+    "p3Title": "3. Asystent AI (usługa sieciowa)",
+    "p3Body": "W trybie online treść pytań wpisanych w czacie Przewodnika AI oraz przybliżony dystans do obiektów przekazywane są szyfrowanym połączeniem HTTPS do zewnętrznego interfejsu modeli językowych (Groq API) wyłącznie w celu wygenerowania odpowiedzi. Historia rozmowy zapisywana jest lokalnie w pamięci telefonu.",
+    "p4Title": "4. Pamięć lokalna",
+    "p4Body": "Ulubione zabytki, wybrany język, motyw oraz historia czatu przechowywane są wyłącznie w pamięci lokalnej urządzenia (SQLite) i mogą zostać w każdej chwili wyczyszczone.",
+    "termsTitle": "Regulamin Aplikacji „Visit Kożuchów”",
+    "termsVersion": "Wersja dokumentu: 1.1 (2026)",
+    "t1Title": "§ 1. Postanowienia ogólne",
+    "t1Body1": "1. Regulamin określa zasady korzystania z bezpłatnego mobilnego przewodnika turystycznego po zabytkach Kożuchowa.",
+    "t1Body2": "2. Korzystanie z aplikacji jest bezpłatne i dobrowolne.",
+    "t2Title": "§ 2. Bezpieczeństwo zwiedzania",
+    "t2Body1": "1. Podczas korzystania z mapy, skanera QR i audioprzewodnika w przestrzeni miejskiej należy zachować ostrożność w pobliżu jezdni, murów obronnych, schodów oraz fosy.",
+    "t2Body2": "2. Odpowiedzi Asystenta AI mają charakter informacyjno-edukacyjny i warto je weryfikować z aktualnymi komunikatami zarządców obiektów.",
+    "t3Title": "§ 3. Prawa autorskie",
+    "t3Body": "Opisy historyczne, opracowania tras oraz materiały fotograficzne stanowią własność twórców projektu lub są wykorzystywane w ramach dozwolonego użytku edukacyjnego."
   },
   "qr": {
     "title": "Zeskanuj kod QR",
     "subtitle": "Skieruj obiektyw aparatu na kod QR znajdujący się na tablicy informacyjnej zabytku",
     "cameraPermission": "Aplikacja potrzebuje dostępu do aparatu, aby skanować kody QR.",
     "grantPermission": "Udziel zgody",
+    "checkingPermissions": "Sprawdzanie uprawnień do kamery...",
     "scanSuccess": "Pomyślnie rozpoznano zabytek!",
-    "scanFailed": "Kod QR nie pasuje do żadnego znanego zabytku Kożuchowa."
+    "scanFailed": "Kod QR nie pasuje do żadnego znanego zabytku Kożuchowa.",
+    "torchOn": "Wyłącz latarkę",
+    "torchOff": "Włącz latarkę",
+    "manualEntryBtn": "Wpisz kod ręcznie",
+    "manualTitle": "Ręczne wprowadzanie kodu",
+    "manualDesc": "Wpisz kod z tabliczki informacyjnej przy zabytku (np. KZ-01-PLACE) lub wybierz przykładowy kod:",
+    "manualPlaceholder": "np. KZ-01-PLACE",
+    "manualSubmit": "Otwórz zabytek"
   },
   "settings": {
     "title": "Ustawienia",
-    "themeSection": "Wygląd i motyw",
-    "themeDesc": "Wybierz preferowany motyw interfejsu:",
+    "themeSection": "Wygląd",
     "themeSystem": "Systemowy",
     "themeLight": "Jasny",
     "themeDark": "Ciemny",
-    "languageSection": "Język aplikacji",
-    "languageDesc": "Wybierz język interfejsu, audioprzewodnika oraz asystenta AI:",
-    "languages": {
-      "pl": "Polski (Polski)",
-      "en": "English (Angielski)",
-      "de": "Deutsch (Niemiecki)"
-    },
-    "accessibilitySection": "Dostępność cyfrowa (WCAG 2.1)",
+    "languageSection": "Język",
+    "accessibilitySection": "Ułatwienia dostępu",
     "colorBlind": "Tryb dla daltonistów",
-    "colorBlindDesc": "Zastępuje trudne pary barw bezpieczną paletą i dubluje statusy tekstem.",
+    "colorBlindDesc": "Bezpieczna paleta kolorów i czytelniejsze oznaczenia statusów.",
     "highContrast": "Wysoki kontrast",
-    "highContrastDesc": "Podwyższony kontrast tekstu (WCAG AAA) oraz wyraźne krawędzie.",
+    "highContrastDesc": "Wyraźniejszy tekst oraz mocniejsze obramowania kart.",
     "largeText": "Większy tekst",
-    "largeTextDesc": "Zwiększa rozmiar czcionek o 25% bez zniekształcania układu.",
-    "reduceMotion": "Ograniczenie animacji",
-    "reduceMotionDesc": "Spokojniejsze przejścia dla osób wrażliwych na ruch.",
-    "resetBtn": "Przywróć domyślne ułatwienia dostępu",
-    "infoSection": "O aplikacji",
-    "appTagline": "Oficjalny mobilny przewodnik turystyczny po Kożuchowie",
-    "footerBuild": "Visit Kożuchów • Wersja 1.0",
-    "footerStandard": "Projekt zrealizowany w oparciu o wytyczne WCAG 2.1 AA"
+    "largeTextDesc": "Powiększa czcionkę w całej aplikacji o 25%.",
+    "reduceMotion": "Ogranicz ruch",
+    "reduceMotionDesc": "Wyłącza zbędne przejścia i animacje interfejsu.",
+    "ttsSpeed": "Prędkość lektora",
+    "ttsSpeedDesc": "Dostosuj tempo głosu w audioprzewodniku i odpowiedziach AI.",
+    "resetBtn": "Przywróć domyślne ułatwienia",
+    "infoSection": "Informacje",
+    "appTagline": "Mobilny przewodnik po zabytkach Kożuchowa",
+    "legal": "Regulamin i polityka prywatności",
+    "clearDataBtn": "Wyczyść zapisane dane",
+    "clearDataDesc": "Usuwa ulubione zabytki, historię czatu AI oraz pamięć podręczną GPS.",
+    "clearDataTitle": "Wyczyścić lokalne dane?",
+    "clearDataConfirm": "Zostaną trwale usunięte ulubione miejsca, historia rozmów z Asystentem AI oraz zapamiętana lokalizacja GPS.",
+    "clearDataAction": "Wyczyść",
+    "clearDataDoneTitle": "Dane usunięte",
+    "clearDataDoneMsg": "Wszystkie lokalnie zapisane dane zostały wyczyszczone.",
+    "version": "Wersja {{version}}"
   },
   "chat": {
     "title": "Przewodnik AI",
     "subtitle": "Ekspert historii Kożuchowa",
+    "gpsActive": "GPS Aktywny (lokalizacja live)",
+    "onlineBadge": "AI Online",
+    "offlineBadge": "Tryb offline",
+    "welcomeMessage": "Cześć! Jestem inteligentnym przewodnikiem po Kożuchowie z obsługą GPS. Zapytaj o ciekawostki historyczne, trasę spacerową lub gdzie masz najbliżej na obiad!",
     "placeholder": "Napisz pytanie o Kożuchów...",
     "send": "Wyślij",
+    "clearChat": "Nowa rozmowa",
     "thinking": "Przewodnik przygotowuje odpowiedź...",
     "quickPrompts": [
-      "Co warto zobaczyć w 1 godzinę?",
-      "Opowiedz o ukrytej wieży zamku",
-      "Gdzie zjeść obiad w pobliżu?",
-      "Dlaczego mury są wyjątkowe?"
+      "Trasa na 1 godzinę",
+      "Trasa na 2 godziny",
+      "Gdzie najbliżej zjem?",
+      "Tajemnica wieży zamku",
+      "Mury obronne i fosa",
+      "Lapidarium rzeźby nagrobnej"
     ],
     "openPlace": "Otwórz: {{title}}",
     "showRoute": "Pokaż trasę na mapie ({{count}} pkt)",
     "speakAnswer": "Odsłuchaj odpowiedź lektorem",
+    "listenShort": "Odsłuchaj",
+    "stopSpeaking": "Zatrzymaj",
     "fallbackError": "Przepraszam, nie udało się w tej chwili przygotować odpowiedzi. Zadaj pytanie ponownie."
   },
   "places": {
@@ -204,7 +280,7 @@
     },
     "place_06": {
       "title": "Rynek i Ratusz w Kożuchowie",
-      "category": "Zabytki",
+      "category": "Architektura",
       "shortDescription": "Zabytkowy rynek z gotycko-klasycystycznym ratuszem i labiryntem piwnic.",
       "fullDescription": "Kożuchowski Rynek wytyczono w XIII wieku na planie regularnej szachownicy. W jego sercu wznosi się Ratusz o gotyckim rodowodzie, przebudowywany po kolejnych pożarach w stylach renesansowym i klasycystycznym. Pod rynkiem i kamienicami rozciągają się wielokondygnacyjne piwnice, w których w średniowieczu i nowożytności leżakowało słynne piwo kożuchowskie.",
       "funFact": "Kożuchowskie piwo było w XV wieku tak cenione, że eksportowano je na dwory książęce do Głogowa i Wrocławia!",
@@ -236,7 +312,7 @@
     },
     "place_10": {
       "title": "Kościół pw. Św. Ducha",
-      "category": "Zabytki",
+      "category": "Architektura",
       "shortDescription": "Średniowieczna świątynia szpitalna z przełomu XIII i XIV wieku.",
       "fullDescription": "Kościół pw. Św. Ducha przy ul. 1 Maja to XIV-wieczna gotycka świątynia szpitalna ufundowana dla przytułku poza murami miejskimi. To jedyny zachowany ślad średniowiecznego szpitalnictwa w regionie. Wnętrze prezbiterium zdobi późnogotyckie sklepienie sieciowe oraz ozdobny szczyt z blendami.",
       "funFact": "Średniowieczne szpitale nie leczyły tak jak dziś, lecz służyły jako schroniska i przytułki dla pielgrzymów, chorych i ubogich!",
@@ -257,6 +333,26 @@
       "fullDescription": "Kożuchowska wieża ciśnień z 1908 roku to unikatowy zabytek techniki wzniesiony na najwyższym wzgórzu miasta (112 m n.p.m.) o wysokości prawie 39 metrów. Wybudowana z czerwonej cegły klinkierowej w stylu neogotycko-secesyjnym, mieści stalowy zbiornik typu Intze o pojemności 150 m³. W portalu wejściowym zachowała się płaskorzeźba z herbem Kożuchowa.",
       "funFact": "Dzięki usytuowaniu na wzgórzu ciśnienie w miejskich wodociągach wytwarzano czysto grawitacyjnie bez użycia pomp elektrycznych!",
       "openingHours": "Widok z zewnątrz całodobowo"
+    }
+  },
+  "rooms": {
+    "room_01": {
+      "title": "Sala Rycerska",
+      "category": "Ekspozycje",
+      "shortDescription": "Główna sala reprezentacyjna z wystawą oręża i herbów rycerskich.",
+      "fullDescription": "Sala Rycerska w Zamku Kożuchowskim to reprezentacyjna przestrzeń przywołująca czasy militarnej potęgi dawnego Księstwa Głogowskiego oraz piastowskich tradycji obronnych. To właśnie tutaj koncentrowała się pamięć o garnizonie księcia Zygmunta Jagiellończyka, który z ramienia korony twardą ręką zwalczał grasujące w regionie bandy rycerzy-rozbójników. Ekspozycja łączy tradycje orężne, repliki dawnego uzbrojenia, pancerze, tarcze herbowe oraz historię niezłomnej obrony murów zamkowych podczas krwawego oblężenia przez wojska księcia Jana II Szalonego w 1488 roku.",
+      "funFact": "Podczas oblężenia w 1488 roku obrońcy zamku odpierali szturmy wojsk zaciężnych przez wiele tygodni mimo pożaru całego miasta.",
+      "openingHours": "09:00 - 17:00 (Centrum Kultury „Zamek”)",
+      "address": "Zamek – I piętro"
+    },
+    "room_02": {
+      "title": "Izba Regionalna",
+      "category": "Ekspozycje",
+      "shortDescription": "Zbiory muzealne i pamiątki dawnych mieszkańców miasta.",
+      "fullDescription": "Izba Regionalna gromadzi zabytki kultury materialnej Kożuchowa i okolic: dawne dokumenty miejskie, unikalne narzędzia rzemieślnicze, relikty mennicy bijącej kożuchowskie halerze oraz przedwojenne kroniki.",
+      "funFact": "W średniowiecznym Kożuchowie działała własna mennica książęca i miejska wybijająca srebrne halerze!",
+      "openingHours": "09:00 - 17:00 (Centrum Kultury „Zamek”)",
+      "address": "Zamek – Skrzydło wschodnie"
     }
   }
 }

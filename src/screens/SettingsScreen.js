@@ -1,603 +1,591 @@
 // src/screens/SettingsScreen.js
-import React from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Switch,
-  TouchableOpacity,
-  ScrollView,
-  Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, Switch, ScrollView, Pressable, Alert } from 'react-native';
+import { Image } from 'expo-image';
+import Constants from 'expo-constants';
+import * as Haptics from 'expo-haptics';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAccessibility } from '../context/AccessibilityContext';
+import { useFavorites } from '../context/FavoritesContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useScaledStyles } from '../hooks/useScale';
+import { VALID_TTS_RATES, clearAllUserDataSync } from '../services/storageService';
+import { clearCachedUserLocation } from '../utils/geo';
+import CalmPressable from '../components/CalmPressable';
+import LegalModal from '../components/LegalModal';
+
+/**
+ * Nazwy języków zapisane w ich własnej formie (endonimy) – nie są tłumaczone,
+ * aby użytkownik zawsze rozpoznał swój język niezależnie od aktualnego ustawienia.
+ */
+const LANGUAGE_OPTIONS = [
+  { code: 'pl', native: 'Polski' },
+  { code: 'en', native: 'English' },
+  { code: 'de', native: 'Deutsch' },
+];
+
+const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
 
 /**
  * Ekran ustawień aplikacji (SettingsScreen).
- * Zapewnia spójną, minimalistyczną konfigurację:
- * 1. Motywu wyglądu (Systemowy / Jasny / Ciemny)
- * 2. Języka aplikacji (Polski, English, Deutsch)
- * 3. Ułatwień dostępu (WCAG 2.1 AA)
- * 4. Informacji o wersji przewodnika
+ * Stylistyka spójna z ekranem katalogu i kartą zabytku: duży nagłówek, zaokrąglone karty,
+ * stonowane etykiety sekcji. Zawiera:
+ * 1. Motyw wyglądu (Systemowy / Jasny / Ciemny)
+ * 2. Język aplikacji (PL / EN / DE)
+ * 3. Ułatwienia dostępu (WCAG 2.1 AA) – cały wiersz przełącza opcję
+ * 4. Informacje o aplikacji, wersję oraz dokumenty prawne
  *
  * @param {object} navigation - Obiekt nawigacji React Navigation
  */
 export default function SettingsScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const { scale, styles } = useScaledStyles(createStyles);
   const { language, setLanguage, t } = useLanguage();
   const {
     themeMode,
-    isDarkMode,
     setThemeMode,
     colorBlindMode,
     highContrast,
     largeText,
     reduceMotion,
+    ttsRate,
     colors,
+    isDarkMode,
     toggleColorBlindMode,
     toggleHighContrast,
     toggleLargeText,
     toggleReduceMotion,
+    setTtsRate,
     resetAccessibilitySettings,
     getScaledFontSize,
   } = useAccessibility();
 
-  // Opcje motywu do wyboru w segmencie
+  const { clearFavorites } = useFavorites();
+  const [legalVisible, setLegalVisible] = useState(false);
+
+  const tick = () => Haptics.selectionAsync().catch(() => {});
+
+  const handleClearUserData = () => {
+    tick();
+    Alert.alert(t('settings.clearDataTitle'), t('settings.clearDataConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('settings.clearDataAction'),
+        style: 'destructive',
+        onPress: () => {
+          clearAllUserDataSync();
+          clearFavorites();
+          clearCachedUserLocation();
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          Alert.alert(t('settings.clearDataDoneTitle'), t('settings.clearDataDoneMsg'));
+        },
+      },
+    ]);
+  };
+
   const themeOptions = [
+    { id: 'system', label: t('settings.themeSystem'), icon: 'phone-portrait-outline' },
+    { id: 'light', label: t('settings.themeLight'), icon: 'sunny-outline' },
+    { id: 'dark', label: t('settings.themeDark'), icon: 'moon-outline' },
+  ];
+
+  const a11yOptions = [
     {
-      id: 'system',
-      label: t('settings.themeSystem'),
-      icon: 'phone-portrait-outline',
+      key: 'colorBlind',
+      icon: 'color-filter-outline',
+      value: colorBlindMode,
+      onToggle: toggleColorBlindMode,
     },
     {
-      id: 'light',
-      label: t('settings.themeLight'),
-      icon: 'sunny-outline',
+      key: 'highContrast',
+      icon: 'contrast-outline',
+      value: highContrast,
+      onToggle: toggleHighContrast,
     },
     {
-      id: 'dark',
-      label: t('settings.themeDark'),
-      icon: 'moon-outline',
+      key: 'largeText',
+      icon: 'text-outline',
+      value: largeText,
+      onToggle: toggleLargeText,
+    },
+    {
+      key: 'reduceMotion',
+      icon: 'pulse-outline',
+      value: reduceMotion,
+      onToggle: toggleReduceMotion,
     },
   ];
 
-  // Lista dostępnych języków
-  const languageOptions = [
-    { code: 'pl', name: t('settings.languages.pl'), flag: '🇵🇱' },
-    { code: 'en', name: t('settings.languages.en'), flag: '🇬🇧' },
-    { code: 'de', name: t('settings.languages.de'), flag: '🇩🇪' },
+  const hasCustomA11y =
+    colorBlindMode || highContrast || largeText || reduceMotion || ttsRate !== 0.9;
+
+  const highContrastOutline = highContrast && {
+    borderWidth: 2,
+    borderColor: colors.highContrastBorder || colors.borderLight,
+  };
+
+  const cardStyle = [
+    styles.card,
+    { backgroundColor: colors.white, borderColor: colors.borderLight },
+    highContrastOutline,
   ];
 
-  // Flaga informująca, czy jakiekolwiek opcje dostępności są aktywne
-  const hasCustomA11y = colorBlindMode || highContrast || largeText || reduceMotion;
+  const renderSectionLabel = (text) => (
+    <Text
+      style={[
+        styles.sectionLabel,
+        { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale) },
+      ]}
+      accessibilityRole="header"
+      allowFontScaling={true}
+    >
+      {text}
+    </Text>
+  );
+
+  const divider = <View style={[styles.divider, { backgroundColor: colors.borderLight }]} />;
 
   return (
     <SafeAreaView
       style={[styles.safeArea, { backgroundColor: colors.backgroundLight }]}
       edges={['top']}
     >
-      {/* Pasek nagłówka */}
-      <View
-        style={[
-          styles.header,
-          { borderBottomColor: colors.borderLight },
-          highContrast && styles.highContrastHeader,
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.backButton}
-          activeOpacity={0.7}
-          onPress={() => navigation.goBack()}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          accessible={true}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back')}
-          accessibilityHint="Wraca do głównego widoku"
-        >
-          <Ionicons name="arrow-back" size={24 * scale} color={colors.textDark} />
-        </TouchableOpacity>
-
-        <Text
-          style={[
-            styles.headerTitle,
-            { color: colors.textDark, fontSize: getScaledFontSize(20 * scale) },
-          ]}
-          accessible={true}
-          accessibilityRole="header"
-        >
-          {t('settings.title')}
-        </Text>
-
-        <View style={styles.headerSpacer} pointerEvents="none" />
-      </View>
-
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 32 * scale + insets.bottom }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* =========================================================================
-            SEKCJA 1: MOTYW I WYGLĄD (THEME / APPEARANCE)
-           ========================================================================= */}
-        <View style={styles.sectionHeaderRow}>
-          <Ionicons name="color-palette-outline" size={18 * scale} color={colors.primaryAccessible} />
+        {/* Nagłówek w stylu ekranu katalogu */}
+        <View style={styles.header}>
+          <CalmPressable
+            style={[
+              styles.backButton,
+              { backgroundColor: colors.white, borderColor: colors.borderLight },
+              highContrastOutline,
+            ]}
+            onPress={() => {
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.replace('Explore');
+              }
+            }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.back')}
+          >
+            <Ionicons name="arrow-back" size={22 * scale} color={colors.textDark} />
+          </CalmPressable>
+
           <Text
             style={[
-              styles.sectionTitle,
-              { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
+              styles.headerTitle,
+              { color: colors.textDark, fontSize: getScaledFontSize(32 * scale) },
             ]}
-            accessible={true}
             accessibilityRole="header"
+            allowFontScaling={true}
           >
-            {t('settings.themeSection')}
+            {t('settings.title')}
           </Text>
         </View>
 
-        <View
-          style={[
-            styles.cardContainer,
-            { backgroundColor: colors.white, borderColor: colors.borderLight },
-            highContrast && styles.highContrastCard,
-          ]}
-        >
-          <Text
-            style={[
-              styles.cardDescription,
-              { color: colors.textSecondary, fontSize: getScaledFontSize(13 * scale) },
-            ]}
-          >
-            {t('settings.themeDesc')}
-          </Text>
-
-          {/* 3-segmentowy przełącznik motywu */}
-          <View
-            style={[
-              styles.segmentedBar,
-              { backgroundColor: colors.surfaceMuted, borderColor: colors.borderLight },
-            ]}
-            accessible={true}
-            accessibilityRole="radiogroup"
-            accessibilityLabel={t('settings.themeSection')}
-          >
-            {themeOptions.map((opt) => {
-              const isSelected = themeMode === opt.id;
-              return (
-                <TouchableOpacity
-                  key={opt.id}
-                  style={[
-                    styles.segmentButton,
-                    isSelected && [
-                      styles.segmentButtonActive,
-                      {
-                        backgroundColor: isDarkMode ? colors.primaryLight : colors.white,
-                        borderColor: isDarkMode ? colors.primary : colors.borderLight,
-                      },
-                    ],
-                    highContrast && isSelected && styles.highContrastSegmentActive,
-                  ]}
-                  onPress={() => setThemeMode(opt.id)}
-                  activeOpacity={0.7}
-                  accessible={true}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${opt.label}. ${isSelected ? 'Aktywny' : 'Wybierz'}`}
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  <Ionicons
-                    name={opt.icon}
-                    size={18 * scale}
-                    color={isSelected ? colors.primaryAccessible : colors.textMuted}
-                  />
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      {
-                        color: isSelected ? colors.primaryAccessible : colors.textSecondary,
-                        fontSize: getScaledFontSize(13 * scale),
-                        fontWeight: isSelected ? '700' : '500',
-                      },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* =========================================================================
-            SEKCJA 2: JĘZYK APLIKACJI (LANGUAGE SELECTION)
-           ========================================================================= */}
-        <View style={styles.sectionHeaderRow}>
-          <Ionicons name="globe-outline" size={18 * scale} color={colors.primaryAccessible} />
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
-            ]}
-            accessible={true}
-            accessibilityRole="header"
-          >
-            {t('settings.languageSection')}
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.cardContainer,
-            { backgroundColor: colors.white, borderColor: colors.borderLight },
-            highContrast && styles.highContrastCard,
-          ]}
-        >
-          {languageOptions.map((langItem, index) => {
-            const isSelected = language === langItem.code;
-            const isLast = index === languageOptions.length - 1;
-
+        {/* 1. Motyw */}
+        {renderSectionLabel(t('settings.themeSection'))}
+        <View style={styles.themeRow} accessibilityRole="radiogroup">
+          {themeOptions.map((opt) => {
+            const isSelected = themeMode === opt.id;
             return (
-              <TouchableOpacity
-                key={langItem.code}
+              <CalmPressable
+                key={opt.id}
                 style={[
-                  styles.languageRow,
-                  !isLast && {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: colors.borderLight,
+                  styles.themeTile,
+                  {
+                    backgroundColor: isSelected ? colors.primaryLight : colors.white,
+                    borderColor: isSelected ? colors.primary : colors.borderLight,
                   },
-                  isSelected && {
-                    backgroundColor: isDarkMode ? colors.primaryLight : '#F0F9FF',
-                  },
-                  highContrast && isSelected && styles.highContrastLanguageSelected,
+                  isSelected && styles.themeTileSelected,
+                  highContrastOutline,
                 ]}
-                onPress={() => setLanguage(langItem.code)}
-                activeOpacity={0.65}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={`${langItem.name}. ${isSelected ? 'Aktywny' : 'Wybierz'}`}
-                accessibilityState={{ selected: isSelected }}
+                onPress={() => {
+                  tick();
+                  setThemeMode(opt.id);
+                }}
+                accessibilityRole="radio"
+                accessibilityLabel={opt.label}
+                accessibilityState={{ checked: isSelected }}
               >
-                <Text style={styles.languageFlag}>{langItem.flag}</Text>
+                <Ionicons
+                  name={opt.icon}
+                  size={22 * scale}
+                  color={isSelected ? colors.primaryAccessible : colors.textSecondary}
+                />
                 <Text
                   style={[
-                    styles.languageName,
+                    styles.themeTileText,
                     {
                       color: isSelected ? colors.primaryAccessible : colors.textDark,
-                      fontSize: getScaledFontSize(14 * scale),
-                      fontWeight: isSelected ? '700' : '500',
+                      fontSize: getScaledFontSize(13 * scale),
+                      fontWeight: isSelected ? '800' : '600',
                     },
                   ]}
+                  numberOfLines={1}
+                  allowFontScaling={true}
                 >
-                  {langItem.name}
+                  {opt.label}
                 </Text>
-                {isSelected ? (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={20 * scale}
-                    color={colors.primaryAccessible}
-                  />
-                ) : (
-                  <Ionicons
-                    name="ellipse-outline"
-                    size={18 * scale}
-                    color={colors.borderMuted}
-                  />
-                )}
-              </TouchableOpacity>
+              </CalmPressable>
             );
           })}
         </View>
 
-        {/* =========================================================================
-            SEKCJA 3: DOSTĘPNOŚĆ CYFROWA (WCAG 2.1 AA)
-           ========================================================================= */}
-        <View style={styles.sectionHeaderRow}>
-          <Ionicons name="accessibility-outline" size={18 * scale} color={colors.primaryAccessible} />
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
-            ]}
-            accessible={true}
-            accessibilityRole="header"
-          >
-            {t('settings.accessibilitySection')}
-          </Text>
+        {/* 2. Język */}
+        {renderSectionLabel(t('settings.languageSection'))}
+        <View style={cardStyle} accessibilityRole="radiogroup">
+          {LANGUAGE_OPTIONS.map((lang, index) => {
+            const isSelected = language === lang.code;
+            return (
+              <React.Fragment key={lang.code}>
+                {index > 0 && divider}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && { backgroundColor: colors.surfaceMuted },
+                  ]}
+                  onPress={() => {
+                    if (isSelected) return;
+                    tick();
+                    setLanguage(lang.code);
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityLabel={lang.native}
+                  accessibilityState={{ checked: isSelected }}
+                >
+                  <View
+                    style={[
+                      styles.codeBadge,
+                      {
+                        backgroundColor: isSelected ? colors.primary : colors.surfaceMuted,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.codeBadgeText,
+                        {
+                          color: isSelected
+                            ? isDarkMode
+                              ? colors.backgroundLight
+                              : '#FFFFFF'
+                            : colors.textSecondary,
+                          fontSize: getScaledFontSize(12 * scale),
+                        },
+                      ]}
+                      allowFontScaling={true}
+                    >
+                      {lang.code.toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.rowTitle,
+                      styles.rowTitleInline,
+                      {
+                        color: colors.textDark,
+                        fontSize: getScaledFontSize(15 * scale),
+                        fontWeight: isSelected ? '700' : '500',
+                      },
+                    ]}
+                    allowFontScaling={true}
+                  >
+                    {lang.native}
+                  </Text>
+                  <Ionicons
+                    name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={22 * scale}
+                    color={isSelected ? colors.primaryAccessible : colors.borderMuted}
+                  />
+                </Pressable>
+              </React.Fragment>
+            );
+          })}
         </View>
 
-        <View
-          style={[
-            styles.cardContainer,
-            { backgroundColor: colors.white, borderColor: colors.borderLight },
-            highContrast && styles.highContrastCard,
-          ]}
-        >
-          {/* 1. Daltonizm */}
-          <View
-            style={[
-              styles.settingRow,
-              { borderBottomColor: colors.borderLight },
-              highContrast && styles.highContrastDivider,
-            ]}
-          >
-            <View
-              style={[
-                styles.iconBadge,
-                { backgroundColor: colors.surfaceMuted },
-              ]}
-            >
-              <Ionicons
-                name="color-filter-outline"
-                size={20 * scale}
-                color={colors.primaryAccessible}
-              />
-            </View>
-
-            <View style={styles.settingInfo}>
-              <Text
-                style={[
-                  styles.settingTitle,
-                  { color: colors.textDark, fontSize: getScaledFontSize(14 * scale) },
+        {/* 3. Dostępność */}
+        {renderSectionLabel(t('settings.accessibilitySection'))}
+        <View style={cardStyle}>
+          {a11yOptions.map((opt, index) => (
+            <React.Fragment key={opt.key}>
+              {index > 0 && divider}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.row,
+                  styles.rowTall,
+                  pressed && { backgroundColor: colors.surfaceMuted },
                 ]}
-              >
-                {t('settings.colorBlind')}
-              </Text>
-              <Text
-                style={[
-                  styles.settingDescription,
-                  { color: colors.textSecondary, fontSize: getScaledFontSize(12 * scale) },
-                ]}
-              >
-                {t('settings.colorBlindDesc')}
-              </Text>
-            </View>
-
-            <View style={styles.switchWrapper}>
-              <Switch
-                value={colorBlindMode}
-                onValueChange={toggleColorBlindMode}
-                trackColor={{
-                  false: isDarkMode ? '#334155' : '#CBD5E1',
-                  true: colors.primary,
+                onPress={() => {
+                  tick();
+                  opt.onToggle();
                 }}
-                thumbColor={colors.white}
-                ios_backgroundColor={isDarkMode ? '#334155' : '#CBD5E1'}
-                accessible={true}
                 accessibilityRole="switch"
-                accessibilityLabel={t('settings.colorBlind')}
-                accessibilityState={{ checked: colorBlindMode }}
-              />
-            </View>
-          </View>
-
-          {/* 2. Wysoki kontrast */}
-          <View
-            style={[
-              styles.settingRow,
-              { borderBottomColor: colors.borderLight },
-              highContrast && styles.highContrastDivider,
-            ]}
-          >
-            <View
-              style={[
-                styles.iconBadge,
-                { backgroundColor: colors.surfaceMuted },
-              ]}
-            >
-              <Ionicons
-                name="contrast-outline"
-                size={20 * scale}
-                color={colors.primaryAccessible}
-              />
-            </View>
-
-            <View style={styles.settingInfo}>
-              <Text
-                style={[
-                  styles.settingTitle,
-                  { color: colors.textDark, fontSize: getScaledFontSize(14 * scale) },
-                ]}
+                accessibilityLabel={t(`settings.${opt.key}`)}
+                accessibilityHint={t(`settings.${opt.key}Desc`)}
+                accessibilityState={{ checked: opt.value }}
               >
-                {t('settings.highContrast')}
-              </Text>
-              <Text
-                style={[
-                  styles.settingDescription,
-                  { color: colors.textSecondary, fontSize: getScaledFontSize(12 * scale) },
-                ]}
-              >
-                {t('settings.highContrastDesc')}
-              </Text>
+                <View style={[styles.iconBox, { backgroundColor: colors.surfaceMuted }]}>
+                  <Ionicons name={opt.icon} size={18 * scale} color={colors.primaryAccessible} />
+                </View>
+                <View style={styles.rowTextCol}>
+                  <Text
+                    style={[
+                      styles.rowTitle,
+                      { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
+                    ]}
+                    allowFontScaling={true}
+                  >
+                    {t(`settings.${opt.key}`)}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.rowSubtitle,
+                      { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale) },
+                    ]}
+                    allowFontScaling={true}
+                  >
+                    {t(`settings.${opt.key}Desc`)}
+                  </Text>
+                </View>
+                <Switch
+                  value={opt.value}
+                  onValueChange={() => {
+                    tick();
+                    opt.onToggle();
+                  }}
+                  trackColor={{ false: colors.borderMuted, true: colors.primary }}
+                  thumbColor="#FFFFFF"
+                  ios_backgroundColor={colors.borderMuted}
+                  accessible={false}
+                  importantForAccessibility="no-hide-descendants"
+                />
+              </Pressable>
+            </React.Fragment>
+          ))}
+
+          {divider}
+          <View style={styles.ttsSection}>
+            <View style={styles.ttsHeaderRow}>
+              <View style={[styles.iconBox, { backgroundColor: colors.surfaceMuted }]}>
+                <Ionicons name="speedometer-outline" size={18 * scale} color={colors.primaryAccessible} />
+              </View>
+              <View style={styles.rowTextCol}>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
+                  ]}
+                  allowFontScaling={true}
+                >
+                  {t('settings.ttsSpeed')}
+                </Text>
+                <Text
+                  style={[
+                    styles.rowSubtitle,
+                    { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale) },
+                  ]}
+                  allowFontScaling={true}
+                >
+                  {t('settings.ttsSpeedDesc')}
+                </Text>
+              </View>
             </View>
 
-            <View style={styles.switchWrapper}>
-              <Switch
-                value={highContrast}
-                onValueChange={toggleHighContrast}
-                trackColor={{
-                  false: isDarkMode ? '#334155' : '#CBD5E1',
-                  true: colors.primary,
-                }}
-                thumbColor={colors.white}
-                ios_backgroundColor={isDarkMode ? '#334155' : '#CBD5E1'}
-                accessible={true}
-                accessibilityRole="switch"
-                accessibilityLabel={t('settings.highContrast')}
-                accessibilityState={{ checked: highContrast }}
-              />
-            </View>
-          </View>
-
-          {/* 3. Większy tekst */}
-          <View
-            style={[
-              styles.settingRow,
-              { borderBottomColor: colors.borderLight },
-              highContrast && styles.highContrastDivider,
-            ]}
-          >
-            <View
-              style={[
-                styles.iconBadge,
-                { backgroundColor: colors.surfaceMuted },
-              ]}
-            >
-              <Ionicons
-                name="text-outline"
-                size={20 * scale}
-                color={colors.primaryAccessible}
-              />
-            </View>
-
-            <View style={styles.settingInfo}>
-              <Text
-                style={[
-                  styles.settingTitle,
-                  { color: colors.textDark, fontSize: getScaledFontSize(14 * scale) },
-                ]}
-              >
-                {t('settings.largeText')}
-              </Text>
-              <Text
-                style={[
-                  styles.settingDescription,
-                  { color: colors.textSecondary, fontSize: getScaledFontSize(12 * scale) },
-                ]}
-              >
-                {t('settings.largeTextDesc')}
-              </Text>
-            </View>
-
-            <View style={styles.switchWrapper}>
-              <Switch
-                value={largeText}
-                onValueChange={toggleLargeText}
-                trackColor={{
-                  false: isDarkMode ? '#334155' : '#CBD5E1',
-                  true: colors.primary,
-                }}
-                thumbColor={colors.white}
-                ios_backgroundColor={isDarkMode ? '#334155' : '#CBD5E1'}
-                accessible={true}
-                accessibilityRole="switch"
-                accessibilityLabel={t('settings.largeText')}
-                accessibilityState={{ checked: largeText }}
-              />
-            </View>
-          </View>
-
-          {/* 4. Ograniczenie animacji */}
-          <View style={[styles.settingRow, { borderBottomWidth: 0 }]}>
-            <View
-              style={[
-                styles.iconBadge,
-                { backgroundColor: colors.surfaceMuted },
-              ]}
-            >
-              <Ionicons
-                name="pulse-outline"
-                size={20 * scale}
-                color={colors.primaryAccessible}
-              />
-            </View>
-
-            <View style={styles.settingInfo}>
-              <Text
-                style={[
-                  styles.settingTitle,
-                  { color: colors.textDark, fontSize: getScaledFontSize(14 * scale) },
-                ]}
-              >
-                {t('settings.reduceMotion')}
-              </Text>
-              <Text
-                style={[
-                  styles.settingDescription,
-                  { color: colors.textSecondary, fontSize: getScaledFontSize(12 * scale) },
-                ]}
-              >
-                {t('settings.reduceMotionDesc')}
-              </Text>
-            </View>
-
-            <View style={styles.switchWrapper}>
-              <Switch
-                value={reduceMotion}
-                onValueChange={toggleReduceMotion}
-                trackColor={{
-                  false: isDarkMode ? '#334155' : '#CBD5E1',
-                  true: colors.primary,
-                }}
-                thumbColor={colors.white}
-                ios_backgroundColor={isDarkMode ? '#334155' : '#CBD5E1'}
-                accessible={true}
-                accessibilityRole="switch"
-                accessibilityLabel={t('settings.reduceMotion')}
-                accessibilityState={{ checked: reduceMotion }}
-              />
+            <View style={styles.ttsPillsRow} accessibilityRole="radiogroup">
+              {VALID_TTS_RATES.map((rate) => {
+                const isSelected = ttsRate === rate;
+                const label = `${rate === 1 ? '1.0' : rate}x`;
+                return (
+                  <CalmPressable
+                    key={rate}
+                    style={[
+                      styles.ttsPill,
+                      {
+                        backgroundColor: isSelected ? colors.primary : colors.surfaceMuted,
+                        borderColor: isSelected ? colors.primary : colors.borderLight,
+                      },
+                      highContrast && {
+                        borderWidth: 2,
+                        borderColor: isSelected
+                          ? colors.primary
+                          : colors.highContrastBorder || colors.borderLight,
+                      },
+                    ]}
+                    onPress={() => {
+                      if (isSelected) return;
+                      tick();
+                      setTtsRate(rate);
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${t('settings.ttsSpeed')} ${label}`}
+                    accessibilityState={{ checked: isSelected }}
+                  >
+                    <Text
+                      style={[
+                        styles.ttsPillText,
+                        {
+                          color: isSelected
+                            ? isDarkMode
+                              ? colors.backgroundLight
+                              : '#FFFFFF'
+                            : colors.textDark,
+                          fontSize: getScaledFontSize(13 * scale),
+                          fontWeight: isSelected ? '800' : '600',
+                        },
+                      ]}
+                      allowFontScaling={true}
+                    >
+                      {label}
+                    </Text>
+                  </CalmPressable>
+                );
+              })}
             </View>
           </View>
         </View>
 
-        {/* Przycisk resetowania opcji dostępności (widoczny tylko po zmianie) */}
         {hasCustomA11y && (
-          <TouchableOpacity
-            style={[
-              styles.resetButton,
-              {
-                backgroundColor: isDarkMode ? '#2D1515' : '#FEE2E2',
-                borderColor: colors.danger,
-              },
-              highContrast && styles.highContrastResetButton,
-            ]}
-            onPress={resetAccessibilitySettings}
-            activeOpacity={0.75}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessible={true}
+          <CalmPressable
+            style={styles.resetButton}
+            onPress={() => {
+              tick();
+              resetAccessibilitySettings();
+            }}
             accessibilityRole="button"
             accessibilityLabel={t('settings.resetBtn')}
           >
-            <Ionicons name="refresh-outline" size={17 * scale} color={colors.danger} />
+            <Ionicons name="refresh-outline" size={16 * scale} color={colors.textSecondary} />
             <Text
               style={[
                 styles.resetButtonText,
-                { color: colors.danger, fontSize: getScaledFontSize(13 * scale) },
+                { color: colors.textSecondary, fontSize: getScaledFontSize(13 * scale) },
               ]}
+              allowFontScaling={true}
             >
               {t('settings.resetBtn')}
             </Text>
-          </TouchableOpacity>
+          </CalmPressable>
         )}
 
-        {/* =========================================================================
-            SEKCJA 4: INFORMACJE O APLIKACJI (ABOUT & CERTIFICATION)
-           ========================================================================= */}
-        <View style={styles.aboutContainer}>
-          <Text
-            style={[
-              styles.aboutAppName,
-              { color: colors.textDark, fontSize: getScaledFontSize(14 * scale) },
-            ]}
+        {/* 4. O aplikacji */}
+        {renderSectionLabel(t('settings.infoSection'))}
+        <View style={cardStyle}>
+          <View style={[styles.row, styles.rowTall]}>
+            <Image
+              source={require('../../assets/logo.png')}
+              style={styles.logo}
+              contentFit="contain"
+              accessible={false}
+            />
+            <View style={styles.rowTextCol}>
+              <Text
+                style={[
+                  styles.rowTitle,
+                  { color: colors.textDark, fontSize: getScaledFontSize(15 * scale), fontWeight: '700' },
+                ]}
+                allowFontScaling={true}
+              >
+                {t('common.appName')}
+              </Text>
+              <Text
+                style={[
+                  styles.rowSubtitle,
+                  { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale) },
+                ]}
+                allowFontScaling={true}
+              >
+                {t('settings.appTagline')}
+              </Text>
+            </View>
+          </View>
+
+          {divider}
+
+          <Pressable
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceMuted }]}
+            onPress={() => setLegalVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={t('settings.legal')}
           >
-            {t('settings.footerBuild')}
-          </Text>
-          <Text
-            style={[
-              styles.aboutAppTagline,
-              { color: colors.textMuted, fontSize: getScaledFontSize(11 * scale) },
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceMuted }]}>
+              <Ionicons name="document-text-outline" size={18 * scale} color={colors.primaryAccessible} />
+            </View>
+            <Text
+              style={[
+                styles.rowTitle,
+                styles.rowTitleInline,
+                { color: colors.textDark, fontSize: getScaledFontSize(15 * scale) },
+              ]}
+              allowFontScaling={true}
+            >
+              {t('settings.legal')}
+            </Text>
+            <Ionicons name="chevron-forward" size={18 * scale} color={colors.textMuted} />
+          </Pressable>
+
+          {divider}
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.row,
+              styles.rowTall,
+              pressed && { backgroundColor: colors.dangerSoft || colors.surfaceMuted },
             ]}
+            onPress={handleClearUserData}
+            accessibilityRole="button"
+            accessibilityLabel={t('settings.clearDataBtn')}
+            accessibilityHint={t('settings.clearDataDesc')}
           >
-            {t('settings.appTagline')}
-          </Text>
-          <Text
-            style={[
-              styles.aboutStandard,
-              { color: colors.textMuted, fontSize: getScaledFontSize(10 * scale) },
-            ]}
-          >
-            {t('settings.footerStandard')}
-          </Text>
+            <View
+              style={[
+                styles.iconBox,
+                { backgroundColor: colors.dangerSoft || colors.surfaceMuted },
+              ]}
+            >
+              <Ionicons name="trash-outline" size={18 * scale} color={colors.danger} />
+            </View>
+            <View style={styles.rowTextCol}>
+              <Text
+                style={[
+                  styles.rowTitle,
+                  { color: colors.dangerText || colors.danger, fontSize: getScaledFontSize(15 * scale) },
+                ]}
+                allowFontScaling={true}
+              >
+                {t('settings.clearDataBtn')}
+              </Text>
+              <Text
+                style={[
+                  styles.rowSubtitle,
+                  { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale) },
+                ]}
+                allowFontScaling={true}
+              >
+                {t('settings.clearDataDesc')}
+              </Text>
+            </View>
+          </Pressable>
         </View>
+
+        <Text
+          style={[
+            styles.versionText,
+            { color: colors.textMuted, fontSize: getScaledFontSize(12 * scale) },
+          ]}
+          allowFontScaling={true}
+        >
+          {t('settings.version', { version: APP_VERSION })}
+        </Text>
       </ScrollView>
+
+      <LegalModal visible={legalVisible} onClose={() => setLegalVisible(false)} />
     </SafeAreaView>
   );
 }
@@ -607,209 +595,150 @@ const createStyles = (scale) =>
     safeArea: {
       flex: 1,
     },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16 * scale,
-      paddingVertical: 12 * scale,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+    scrollContent: {
+      paddingHorizontal: 20 * scale,
     },
-    highContrastHeader: {
-      borderBottomWidth: 2,
-      borderBottomColor: '#000000',
+    header: {
+      paddingTop: 10 * scale,
+      paddingBottom: 8 * scale,
+      gap: 14 * scale,
     },
     backButton: {
-      minWidth: 48 * scale,
-      minHeight: 48 * scale,
+      width: 48 * scale,
+      height: 48 * scale,
+      minWidth: 48,
+      minHeight: 48,
       borderRadius: 24 * scale,
+      borderWidth: 1,
       justifyContent: 'center',
       alignItems: 'center',
     },
     headerTitle: {
+      fontWeight: '800',
+      letterSpacing: -0.5,
+    },
+    sectionLabel: {
       fontWeight: '700',
-      letterSpacing: -0.2,
+      textTransform: 'uppercase',
+      letterSpacing: 0.8,
+      marginTop: 22 * scale,
+      marginBottom: 10 * scale,
+      marginLeft: 4 * scale,
     },
-    headerSpacer: {
-      width: 48 * scale,
-      height: 48 * scale,
-    },
-    scrollContent: {
-      paddingHorizontal: 16 * scale,
-      paddingTop: 16 * scale,
-      paddingBottom: 40 * scale,
-      gap: 4 * scale,
-    },
-    sectionHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6 * scale,
-      marginTop: 12 * scale,
-      marginBottom: 8 * scale,
-      paddingHorizontal: 4 * scale,
-    },
-    sectionTitle: {
-      fontWeight: '700',
-      letterSpacing: -0.2,
-    },
-    cardContainer: {
-      borderRadius: 16 * scale,
+    card: {
+      borderRadius: 22 * scale,
       borderWidth: 1,
       overflow: 'hidden',
-      marginBottom: 12 * scale,
-      ...Platform.select({
-        ios: {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 1 },
-          shadowOpacity: 0.05,
-          shadowRadius: 4,
-        },
-        android: {
-          elevation: 1.5,
-        },
-      }),
     },
-    highContrastCard: {
-      borderWidth: 2,
-      borderColor: '#000000',
-      elevation: 0,
-      shadowOpacity: 0,
+    divider: {
+      height: StyleSheet.hairlineWidth,
+      marginLeft: 64 * scale,
     },
-    cardDescription: {
-      paddingHorizontal: 16 * scale,
-      paddingTop: 14 * scale,
-      paddingBottom: 10 * scale,
-      lineHeight: 18 * scale,
-    },
-    segmentedBar: {
+    themeRow: {
       flexDirection: 'row',
-      marginHorizontal: 12 * scale,
-      marginBottom: 12 * scale,
-      borderRadius: 12 * scale,
-      padding: 4 * scale,
-      gap: 4 * scale,
-      borderWidth: StyleSheet.hairlineWidth,
+      gap: 10 * scale,
     },
-    segmentButton: {
+    themeTile: {
       flex: 1,
-      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 10 * scale,
-      minHeight: 42 * scale,
-      borderRadius: 9 * scale,
       gap: 6 * scale,
-    },
-    segmentButtonActive: {
+      paddingVertical: 14 * scale,
+      minHeight: 76 * scale,
+      borderRadius: 18 * scale,
       borderWidth: 1,
-      ...Platform.select({
-        ios: {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 1 },
-          shadowOpacity: 0.08,
-          shadowRadius: 2,
-        },
-        android: {
-          elevation: 2,
-        },
-      }),
     },
-    highContrastSegmentActive: {
-      borderWidth: 2,
-      borderColor: '#000000',
+    themeTileSelected: {
+      borderWidth: 1.5,
     },
-    segmentText: {
-      letterSpacing: -0.1,
+    themeTileText: {
+      textAlign: 'center',
     },
-    languageRow: {
+    row: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingVertical: 13 * scale,
+      gap: 14 * scale,
       paddingHorizontal: 16 * scale,
-      minHeight: 48 * scale,
-      gap: 12 * scale,
+      paddingVertical: 12 * scale,
+      minHeight: 56,
     },
-    languageFlag: {
-      fontSize: 20 * scale,
+    rowTall: {
+      paddingVertical: 14 * scale,
     },
-    languageName: {
+    rowTextCol: {
+      flex: 1,
+      gap: 2 * scale,
+    },
+    rowTitle: {
+      fontWeight: '600',
+    },
+    rowTitleInline: {
       flex: 1,
     },
-    highContrastLanguageSelected: {
-      borderWidth: 1.5,
-      borderColor: '#000000',
+    rowSubtitle: {
+      lineHeight: 17 * scale,
     },
-    settingRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingVertical: 12 * scale,
-      paddingHorizontal: 16 * scale,
-      minHeight: 56 * scale,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      gap: 12 * scale,
-    },
-    highContrastDivider: {
-      borderBottomWidth: 1.5,
-      borderBottomColor: '#000000',
-    },
-    iconBadge: {
-      width: 36 * scale,
-      height: 36 * scale,
+    codeBadge: {
+      width: 34 * scale,
+      height: 34 * scale,
       borderRadius: 10 * scale,
       justifyContent: 'center',
       alignItems: 'center',
     },
-    settingInfo: {
-      flex: 1,
-      gap: 2 * scale,
+    codeBadgeText: {
+      fontWeight: '800',
+      letterSpacing: 0.4,
     },
-    settingTitle: {
-      fontWeight: '600',
-      letterSpacing: -0.1,
-    },
-    settingDescription: {
-      lineHeight: 16 * scale,
-    },
-    switchWrapper: {
-      minWidth: 48 * scale,
-      minHeight: 48 * scale,
+    iconBox: {
+      width: 34 * scale,
+      height: 34 * scale,
+      borderRadius: 10 * scale,
       justifyContent: 'center',
       alignItems: 'center',
+    },
+    ttsSection: {
+      paddingHorizontal: 16 * scale,
+      paddingVertical: 14 * scale,
+      gap: 12 * scale,
+    },
+    ttsHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14 * scale,
+    },
+    ttsPillsRow: {
+      flexDirection: 'row',
+      gap: 8 * scale,
+    },
+    ttsPill: {
+      flex: 1,
+      minHeight: 44,
+      borderRadius: 12 * scale,
+      borderWidth: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    ttsPillText: {
+      textAlign: 'center',
+    },
+    logo: {
+      width: 34 * scale,
+      height: 34 * scale,
     },
     resetButton: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
+      alignSelf: 'center',
       gap: 6 * scale,
-      minHeight: 48 * scale,
-      paddingVertical: 10 * scale,
-      paddingHorizontal: 16 * scale,
-      borderRadius: 12 * scale,
-      borderWidth: 1,
-      marginTop: 4 * scale,
-      marginBottom: 16 * scale,
-    },
-    highContrastResetButton: {
-      borderWidth: 2,
-      borderColor: '#991B1B',
+      marginTop: 12 * scale,
+      paddingHorizontal: 14 * scale,
+      minHeight: 44,
     },
     resetButtonText: {
       fontWeight: '600',
     },
-    aboutContainer: {
-      alignItems: 'center',
-      paddingVertical: 16 * scale,
-      gap: 4 * scale,
-    },
-    aboutAppName: {
-      fontWeight: '700',
-      letterSpacing: -0.1,
-    },
-    aboutAppTagline: {
+    versionText: {
       textAlign: 'center',
-    },
-    aboutStandard: {
-      textAlign: 'center',
-      opacity: 0.8,
+      marginTop: 18 * scale,
     },
   });

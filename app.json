@@ -5,12 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
-    "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/logo.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
+    "userInterfaceStyle": "automatic",
     "scheme": "visitkozuchow",
     "ios": {
       "supportsTablet": true,
@@ -19,7 +14,6 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Aplikacja Visit Kożuchów potrzebuje dostępu do aparatu, aby skanować kody QR umieszczone na zabytkach i tablicach informacyjnych.",
         "NSLocationWhenInUseUsageDescription": "Aplikacja Visit Kożuchów potrzebuje dostępu do Twojej lokalizacji, aby pokazywać odległość do zabytków i nawigować po trasach spacerowych.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Aplikacja Visit Kożuchów potrzebuje dostępu do Twojej lokalizacji, aby asystent AI i mapa mogły precyzyjnie nawigować turystę w terenie.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -45,8 +39,19 @@
       "favicon": "./assets/logo.png"
     },
     "plugins": [
+      "expo-font",
+      "expo-image",
       "expo-status-bar",
       "expo-asset",
+      "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/logo.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ],
       [
         "expo-camera",
         {
