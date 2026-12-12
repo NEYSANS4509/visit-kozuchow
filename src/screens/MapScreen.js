@@ -233,7 +233,7 @@ export default function MapScreen({ route, navigation }) {
           if (!isActive || !granted) return;
 
           // Bieżąca aktualizacja pozycji podczas spaceru (co 6 metrów)
-          positionSub = await Location.watchPositionAsync(
+          const newPositionSub = await Location.watchPositionAsync(
             {
               accuracy: Location.Accuracy.Balanced,
               distanceInterval: 6,
@@ -249,9 +249,15 @@ export default function MapScreen({ route, navigation }) {
               }
             }
           );
+          // Ekran mógł stracić fokus w trakcie oczekiwania: cleanup już się wykonał, więc sprzątamy sami
+          if (!isActive) {
+            newPositionSub.remove();
+            return;
+          }
+          positionSub = newPositionSub;
 
           // Bieżący odczyt kompasu z zapisem bezpośrednio do SharedValue (zero re-renderów MapScreen przy obrocie)
-          headingSub = await Location.watchHeadingAsync((headingObj) => {
+          const newHeadingSub = await Location.watchHeadingAsync((headingObj) => {
             if (!isActive || !headingObj) return;
             const deg =
               headingObj.trueHeading >= 0 ? headingObj.trueHeading : headingObj.magHeading;
@@ -265,6 +271,11 @@ export default function MapScreen({ route, navigation }) {
               }
             }
           });
+          if (!isActive) {
+            newHeadingSub.remove();
+            return;
+          }
+          headingSub = newHeadingSub;
         } catch (_err) {
           // Cicha obsługa w przypadku braku uprawnień lub niedostępności czujnika w emulatorze
         }
@@ -272,8 +283,10 @@ export default function MapScreen({ route, navigation }) {
 
       return () => {
         isActive = false;
-        if (positionSub) positionSub.remove();
-        if (headingSub) headingSub.remove();
+        positionSub?.remove();
+        headingSub?.remove();
+        positionSub = null;
+        headingSub = null;
       };
     }, [initialPlaceId, initialRoutePlaces])
   );

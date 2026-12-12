@@ -17,6 +17,7 @@ import { LanguageProvider } from './src/context/LanguageContext';
 import { AccessibilityProvider, useAccessibility } from './src/context/AccessibilityContext';
 import { FavoritesProvider } from './src/context/FavoritesContext';
 import { placesService } from './src/services/placesService';
+import ErrorBoundary from './src/components/ErrorBoundary';
 
 // Import ekranów aplikacji
 import WelcomeScreen from './src/screens/WelcomeScreen';
@@ -32,11 +33,14 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 const Stack = createNativeStackNavigator();
 
 /**
- * Konfiguracja Deep Linking (visitkozuchow:// oraz https://visit-kozuchow.pl)
- * pozwalająca systemowej kamerze telefonu otwierać bezpośrednio kartę zabytku z tabliczki QR.
+ * Konfiguracja Deep Linking (visitkozuchow://) pozwalająca systemowej kamerze telefonu
+ * otwierać bezpośrednio kartę zabytku z tabliczki QR (np. visitkozuchow://place/place_01).
+ *
+ * Linki https:// celowo nie są obsługiwane: domena visit-kozuchow.pl nie istnieje, a bez
+ * plików assetlinks.json / apple-app-site-association system i tak otworzyłby przeglądarkę.
  */
 const linking = {
-  prefixes: ['visitkozuchow://', 'https://visit-kozuchow.pl', 'https://www.visit-kozuchow.pl'],
+  prefixes: ['visitkozuchow://'],
   config: {
     screens: {
       Welcome: 'welcome',
@@ -163,7 +167,9 @@ export default function App() {
       <LanguageProvider>
         <AccessibilityProvider>
           <FavoritesProvider>
-            <AppNavigator />
+            <ErrorBoundary>
+              <AppNavigator />
+            </ErrorBoundary>
           </FavoritesProvider>
         </AccessibilityProvider>
       </LanguageProvider>

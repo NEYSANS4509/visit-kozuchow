@@ -83,14 +83,16 @@ export default function CastleDetailScreen({ route, navigation }) {
   const handleSharePlace = async () => {
     if (!displayPlace) return;
     try {
-      const mapsUrl =
+      // Bez współrzędnych nie dołączamy żadnego linku (domena visit-kozuchow.pl nie istnieje
+      // i mogłaby zostać zarejestrowana przez osobę trzecią)
+      const mapsLine =
         displayPlace.location?.latitude && displayPlace.location?.longitude
-          ? `https://maps.google.com/?q=${displayPlace.location.latitude},${displayPlace.location.longitude}`
-          : 'https://visit-kozuchow.pl';
+          ? `\n🗺️ https://maps.google.com/?q=${displayPlace.location.latitude},${displayPlace.location.longitude}`
+          : '';
 
       const shareMessage = `🏰 ${displayPlace.title}\n\n${
         displayPlace.shortDescription || ''
-      }\n\n📍 ${displayPlace.location?.address || 'Kożuchów'}\n🗺️ ${mapsUrl}\n\n${t('common.appName')}`;
+      }\n\n📍 ${displayPlace.location?.address || 'Kożuchów'}${mapsLine}\n\n${t('common.appName')}`;
 
       await Share.share({
         title: displayPlace.title,

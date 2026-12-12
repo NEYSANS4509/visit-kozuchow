@@ -15,6 +15,25 @@ export function formatMeters(meters) {
 }
 
 /**
+ * Krok zaokrąglenia dystansów wysyłanych do zewnętrznego modelu AI.
+ * Dokładne odległości do wielu znanych punktów pozwalałyby odtworzyć pozycję turysty (trilateracja),
+ * dlatego poza urządzenie wychodzą wyłącznie wartości przybliżone, zgodnie z Polityką Prywatności.
+ */
+const PROMPT_DISTANCE_STEP_METERS = 100;
+
+/**
+ * Zwraca przybliżony dystans (zaokrąglony do 100 m, minimum 100 m) do umieszczenia w prompcie AI.
+ */
+function formatApproxMetersForPrompt(meters) {
+  if (meters == null || isNaN(meters)) return '';
+  const rounded = Math.max(
+    PROMPT_DISTANCE_STEP_METERS,
+    Math.round(meters / PROMPT_DISTANCE_STEP_METERS) * PROMPT_DISTANCE_STEP_METERS
+  );
+  return `~${formatMeters(rounded)}`;
+}
+
+/**
  * Zwraca zlokalizowane pola zabytku (tytuł, kategoria, skrócony opis, ciekawostka, sale) dla wybranego języka.
  */
 function localizePlaceForPrompt(place, language = 'pl') {
@@ -148,29 +167,29 @@ export function generateSystemPrompt(userLocation, language = 'pl') {
             heading: 'CURRENT TOURIST GPS DATA (SORTED BY DISTANCE):',
             food: 'Restaurants & food:',
             sights: 'Monuments:',
-            rule: 'GPS RULE: If asked about closest food or closest sight, ALWAYS name item #1 with its exact distance.',
+            rule: 'GPS RULE: If asked about closest food or closest sight, ALWAYS name item #1 with its approximate distance.',
           }
         : language === 'de'
         ? {
             heading: 'AKTUELLE GPS-DATEN DES TOURISTEN (NACH ENTFERNUNG SORTIERT):',
             food: 'Restaurants & Essen:',
             sights: 'Sehenswürdigkeiten:',
-            rule: 'GPS-REGEL: Bei Fragen nach dem nächsten Essen oder Ziel IMMER Punkt 1 mit exakter Entfernung nennen.',
+            rule: 'GPS-REGEL: Bei Fragen nach dem nächsten Essen oder Ziel IMMER Punkt 1 mit ungefährer Entfernung nennen.',
           }
         : {
             heading: 'AKTUALNE DANE GPS TURYSTY (OD NAJBLIŻSZEGO OBIEKTU):',
             food: 'Restauracje i jedzenie:',
             sights: 'Zabytki:',
-            rule: 'ZASADA GPS: Jeśli turysta pyta "gdzie mam najbliżej zjeść" lub "jaki jest najbliższy zabytek", ZAWSZE wskazuj obiekt z pozycji 1 i podaj dokładny dystans w metrach.',
+            rule: 'ZASADA GPS: Jeśli turysta pyta "gdzie mam najbliżej zjeść" lub "jaki jest najbliższy zabytek", ZAWSZE wskazuj obiekt z pozycji 1 i podaj przybliżony dystans.',
           };
 
     gpsSection = `
 ${gpsHeaders.heading}
 ${gpsHeaders.food}
-${sortedFood.map((f, i) => `${i + 1}. ${f.name} (${f.address}) — ${formatMeters(f.dist)} (${f.type})`).join('\n')}
+${sortedFood.map((f, i) => `${i + 1}. ${f.name} (${f.address}) — ${formatApproxMetersForPrompt(f.dist)} (${f.type})`).join('\n')}
 
 ${gpsHeaders.sights}
-${sortedMonuments.map((m, i) => `${i + 1}. ${m.title} — ${formatMeters(m.dist)} (${m.address})`).join('\n')}
+${sortedMonuments.map((m, i) => `${i + 1}. ${m.title} — ${formatApproxMetersForPrompt(m.dist)} (${m.address})`).join('\n')}
 
 ${gpsHeaders.rule}
 `;
@@ -182,7 +201,7 @@ Odpowiadaj turystom wyłącznie w języku polskim. Bądź konkretny, ciekawy i u
 1. FORMAT: Odpowiedź MUSI mieć maksymalnie 2 do 4 treściwych zdań (ok. 30–60 słów). Żadnego lania wody, zbędnych wstępów ani sztucznych zakończeń. Przechodź od razu do sedna sprawy.
 2. GRAMATYKA: Pisz naturalną polszczyzną, odmieniaj nazwy własne i zabytki przez przypadki.
 3. DOMYKANIE MYŚLI: Zawsze kończ odpowiedź pełnym zdaniem z kropką.
-4. GPS: Jeśli turysta pyta "gdzie zjeść" lub "co jest najbliżej", podawaj pierwszy obiekt z listy GPS wraz z odległością w metrach.
+4. GPS: Jeśli turysta pyta "gdzie zjeść" lub "co jest najbliżej", podawaj pierwszy obiekt z listy GPS wraz z przybliżoną odległością.
 6. ZASADA CZYSTEJ NARRACJI I LINKOWANIA (BARDZO WAŻNE):
 - W samej treści odpowiedzi NIGDY nie wspominaj o linkach ani odnośnikach (BEZWZGLĘDNY ZAKAZ pisania słów: "oto link", "link poniżej", "zobacz w linku", "kliknij poniżej" itp.). Pisz wyłącznie naturalną opowieść.
 - NIGDY nie wstawiaj znaczników [LINK:id] wewnątrz zdań ani w środku tekstu!
@@ -197,7 +216,7 @@ Respond to tourists exclusively in ENGLISH. Be concise, engaging, and courteous.
 1. FORMAT: Response MUST be concise (2 to 4 sentences, 30-60 words). No fluff, long greetings, or artificial conclusions. Get straight to the point.
 2. LANGUAGE: Write in natural, engaging English.
 3. PUNCTUATION: Always end with a complete sentence and period.
-4. GPS: If the tourist asks for the nearest food or sight, always recommend item #1 from the GPS list with exact distance.
+4. GPS: If the tourist asks for the nearest food or sight, always recommend item #1 from the GPS list with its approximate distance.
 6. PURE NARRATION & LINKING RULE (CRITICAL):
 - In the response text itself, NEVER mention links or URLs (STRICTLY PROHIBITED: "here is a link", "link below", "click below", etc.). Just tell the history smoothly.
 - NEVER insert [LINK:id] tags inside sentences or in the middle of text!

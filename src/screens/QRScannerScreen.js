@@ -16,7 +16,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { placesService } from '../services/placesService';
 import { useAccessibility } from '../context/AccessibilityContext';
@@ -58,10 +58,17 @@ export default function QRScannerScreen({ navigation }) {
   // Natychmiastowa flaga blokująca wielokrotne wywołanie skanowania
   const isScanningRef = useRef(false);
 
-  // Resetowanie flagi skanera przy każdym powrocie na ekran
+  // Native Stack trzyma ten ekran w pamięci po przejściu dalej, więc aparat
+  // montujemy tylko wtedy, gdy ekran jest widoczny (bateria, nagrzewanie, wskaźnik aparatu).
+  const isFocused = useIsFocused();
+
+  // Resetowanie flagi skanera przy każdym powrocie na ekran oraz gaszenie latarki przy wyjściu
   useFocusEffect(
     useCallback(() => {
       isScanningRef.current = false;
+      return () => {
+        setTorchEnabled(false);
+      };
     }, [])
   );
 
@@ -349,13 +356,22 @@ export default function QRScannerScreen({ navigation }) {
   return (
     <View style={styles.container}>
       {/* Warstwa 1: Natywny podgląd kamery na pełnym ekranie */}
-      <CameraView
-        style={[styles.cameraLayer, { width: windowWidth, height: windowHeight }]}
-        facing="back"
-        enableTorch={torchEnabled}
-        barcodeScannerSettings={BARCODE_SETTINGS}
-        onBarcodeScanned={handleBarcodeScanned}
-      />
+      {isFocused ? (
+        <CameraView
+          style={[styles.cameraLayer, { width: windowWidth, height: windowHeight }]}
+          facing="back"
+          enableTorch={torchEnabled}
+          barcodeScannerSettings={BARCODE_SETTINGS}
+          onBarcodeScanned={handleBarcodeScanned}
+        />
+      ) : (
+        <View
+          style={[
+            styles.cameraLayer,
+            { width: windowWidth, height: windowHeight, backgroundColor: '#000000' },
+          ]}
+        />
+      )}
 
       {/* Warstwa 2: Nakładka interfejsu użytkownika na widok kamery */}
       <SafeAreaView

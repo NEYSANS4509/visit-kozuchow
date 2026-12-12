@@ -12,6 +12,11 @@
     "error": "An error occurred",
     "loading": "Loading..."
   },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "message": "This screen ran into an unexpected error. Your favourites and settings are safe.",
+    "retry": "Try again"
+  },
   "nav": {
     "welcome": "Welcome",
     "explore": "Explore",
@@ -141,16 +146,16 @@
     "termsTab": "Terms of Use",
     "closeLabel": "Close legal documents",
     "privacyTitle": "Privacy Policy — Visit Kożuchów",
-    "privacyUpdated": "Last updated: November 2026",
+    "privacyUpdated": "Last updated: December 2026",
     "p1Title": "1. App Purpose & No User Accounts",
     "p1Body": "Visit Kożuchów is an educational, Offline-First mobile heritage guide. It requires no registration, performs no user profiling, and collects no personally identifiable information.",
     "p2Title": "2. Device Permissions",
     "p2CameraLabel": "Camera:",
     "p2CameraBody": "Used strictly in real time on your device to scan QR plaques on monuments. No photos or video streams are saved or transmitted.",
     "p2GpsLabel": "Location (GPS):",
-    "p2GpsBody": "Processed locally while the app is open to display distances to monuments and center the walking map.",
+    "p2GpsBody": "Processed on your device to display distances to monuments and center the walking map. The last known position is kept only on your phone for up to 24 hours so the map opens faster; you can delete it in Settings (\"Clear saved data\"). GPS coordinates never leave your device.",
     "p3Title": "3. AI Tour Guide (Online Feature)",
-    "p3Body": "When online, questions typed into the AI Tour Guide chat and approximate distances to local sights are sent over encrypted HTTPS to an external language model provider (Groq API) solely to generate an answer. Chat history is stored only on your device.",
+    "p3Body": "When online, questions typed into the AI Tour Guide chat and approximate distances to local sights (rounded to 100 m) are sent over encrypted HTTPS to an external language model provider (Groq API) solely to generate an answer. GPS coordinates are not sent. Chat history is stored only on your device.",
     "p4Title": "4. Local Storage",
     "p4Body": "Saved favorites, language, appearance preferences, and chat history are stored locally on your device (SQLite) and can be cleared at any time.",
     "termsTitle": "Terms of Use — Visit Kożuchów",

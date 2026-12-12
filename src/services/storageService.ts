@@ -49,6 +49,8 @@ const DB_NAME = 'visit_kozuchow_kv.db';
 const memoryCache = new Map<string, string>();
 let dbInstance: SQLite.SQLiteDatabase | null = null;
 let sqliteAvailable = false;
+// Po nieudanej próbie nie otwieramy bazy ponownie przy każdym odczycie (każda próba rzuca wyjątek na wątku JS)
+let initAttempted = false;
 
 /**
  * Inicjalizuje synchroniczną bazę expo-sqlite w trybie WAL oraz ładuje cały słownik
@@ -56,6 +58,8 @@ let sqliteAvailable = false;
  */
 function ensureDatabaseInitialized(): SQLite.SQLiteDatabase | null {
   if (dbInstance) return dbInstance;
+  if (initAttempted) return null;
+  initAttempted = true;
 
   try {
     const db = SQLite.openDatabaseSync(DB_NAME);
@@ -95,19 +99,22 @@ export function getStringSync(key: string): string | null {
 
 /**
  * Synchronicznie zapisuje wartość tekstową do pamięci RAM oraz natywnej bazy SQLite.
+ *
+ * @returns true, jeśli wartość trafiła do SQLite; false, jeśli użyto awaryjnie AsyncStorage
  */
-export function setStringSync(key: string, value: string): void {
+export function setStringSync(key: string, value: string): boolean {
   memoryCache.set(key, value);
   const db = ensureDatabaseInitialized();
   if (db && sqliteAvailable) {
     try {
       db.runSync('INSERT OR REPLACE INTO kv_store (key, value) VALUES (?, ?)', [key, value]);
-      return;
+      return true;
     } catch {
       // Awaryjne przejście na AsyncStorage poniżej
     }
   }
   AsyncStorage.setItem(key, value).catch(() => {});
+  return false;
 }
 
 /**
@@ -166,8 +173,12 @@ export async function migrateLegacyKeyIfNeeded(
   try {
     const legacyValue = await AsyncStorage.getItem(key);
     if (legacyValue !== null) {
-      setStringSync(key, legacyValue);
-      AsyncStorage.removeItem(key).catch(() => {});
+      // Kopię w AsyncStorage usuwamy tylko wtedy, gdy wartość na pewno trafiła do SQLite.
+      // Gdy SQLite nie działa, AsyncStorage jest jedynym trwałym magazynem i nie wolno go czyścić.
+      const persistedInSqlite = setStringSync(key, legacyValue);
+      if (persistedInSqlite) {
+        AsyncStorage.removeItem(key).catch(() => {});
+      }
       onMigrated?.(legacyValue);
       return legacyValue;
     }

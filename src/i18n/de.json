@@ -12,6 +12,11 @@
     "error": "Ein Fehler ist aufgetreten",
     "loading": "Wird geladen..."
   },
+  "errorBoundary": {
+    "title": "Etwas ist schiefgelaufen",
+    "message": "Auf diesem Bildschirm ist ein unerwarteter Fehler aufgetreten. Deine Favoriten und Einstellungen sind sicher.",
+    "retry": "Erneut versuchen"
+  },
   "nav": {
     "welcome": "Willkommen",
     "explore": "Katalog",
@@ -141,16 +146,16 @@
     "termsTab": "Nutzungsbedingungen",
     "closeLabel": "Rechtliche Hinweise schließen",
     "privacyTitle": "Datenschutzerklärung „Visit Kożuchów”",
-    "privacyUpdated": "Letzte Aktualisierung: November 2026",
+    "privacyUpdated": "Letzte Aktualisierung: Dezember 2026",
     "p1Title": "1. Charakter der App & keine Benutzerkonten",
     "p1Body": "Die mobile App „Visit Kożuchów” ist ein bildungsorientierter Offline-First-Stadtführer. Sie erfordert keine Registrierung, erstellt keine Nutzerprofile und erhebt keine personenbezogenen Daten.",
     "p2Title": "2. Geräteberechtigungen",
     "p2CameraLabel": "Kamera:",
     "p2CameraBody": "Wird ausschließlich lokal in Echtzeit zum Scannen von QR-Tafeln an Denkmälern verwendet. Es werden keine Fotos gespeichert oder übertragen.",
     "p2GpsLabel": "Standort (GPS):",
-    "p2GpsBody": "Wird während der aktiven Nutzung lokal auf dem Gerät verarbeitet, um Entfernungen zu berechnen und die Karte zu zentrieren.",
+    "p2GpsBody": "Wird auf dem Gerät verarbeitet, um Entfernungen zu Sehenswürdigkeiten zu berechnen und die Karte zu zentrieren. Die zuletzt bekannte Position wird höchstens 24 Stunden ausschließlich auf dem Telefon gespeichert, damit die Karte schneller öffnet; du kannst sie in den Einstellungen löschen („Gespeicherte Daten löschen“). GPS-Koordinaten verlassen das Gerät nie.",
     "p3Title": "3. KI-Reiseführer (Online-Funktion)",
-    "p3Body": "Im Online-Modus werden im KI-Chat eingegebene Fragen sowie ungefähre Entfernungen zu Sehenswürdigkeiten verschlüsselt über HTTPS an eine externe Sprachmodell-Schnittstelle (Groq API) gesendet, ausschließlich um die Antwort zu generieren. Der Chatverlauf wird lokal auf dem Gerät gespeichert.",
+    "p3Body": "Im Online-Modus werden im KI-Chat eingegebene Fragen sowie ungefähre Entfernungen zu Sehenswürdigkeiten (auf 100 m gerundet) verschlüsselt über HTTPS an eine externe Sprachmodell-Schnittstelle (Groq API) gesendet, ausschließlich um die Antwort zu generieren. GPS-Koordinaten werden nicht übertragen. Der Chatverlauf wird lokal auf dem Gerät gespeichert.",
     "p4Title": "4. Lokaler Speicher",
     "p4Body": "Favoriten, Spracheinstellungen, Design und Chatverlauf werden ausschließlich lokal auf dem Gerät (SQLite) gespeichert und können jederzeit gelöscht werden.",
     "termsTitle": "Nutzungsbedingungen „Visit Kożuchów”",

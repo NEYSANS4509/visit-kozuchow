@@ -12,6 +12,11 @@
     "error": "Wystąpił błąd",
     "loading": "Wczytywanie..."
   },
+  "errorBoundary": {
+    "title": "Coś poszło nie tak",
+    "message": "Ten ekran napotkał nieoczekiwany błąd. Twoje ulubione miejsca i ustawienia są bezpieczne.",
+    "retry": "Spróbuj ponownie"
+  },
   "nav": {
     "welcome": "Powitanie",
     "explore": "Katalog",
@@ -141,16 +146,16 @@
     "termsTab": "Regulamin",
     "closeLabel": "Zamknij dokumenty prawne",
     "privacyTitle": "Polityka Prywatności „Visit Kożuchów”",
-    "privacyUpdated": "Ostatnia aktualizacja: Listopad 2026",
+    "privacyUpdated": "Ostatnia aktualizacja: Grudzień 2026",
     "p1Title": "1. Charakter aplikacji i brak kont",
     "p1Body": "Aplikacja mobilna „Visit Kożuchów” pełni funkcję edukacyjnego przewodnika turystycznego w architekturze Offline-First. Nie wymaga zakładania konta, nie profiluje użytkowników i nie zbiera danych osobowych.",
     "p2Title": "2. Uprawnienia urządzenia",
     "p2CameraLabel": "Kamera:",
     "p2CameraBody": "Używana wyłącznie lokalnie do odczytu kodów QR na tabliczkach zabytków. Obraz nie jest zapisywany ani wysyłany na serwery.",
     "p2GpsLabel": "Lokalizacja (GPS):",
-    "p2GpsBody": "Przetwarzana na urządzeniu w celu obliczania dystansu do zabytków i centrowania mapy podczas otwartej aplikacji.",
+    "p2GpsBody": "Przetwarzana na urządzeniu w celu obliczania dystansu do zabytków i centrowania mapy. Ostatnia znana pozycja jest zapamiętywana wyłącznie w pamięci telefonu przez maksymalnie 24 godziny, aby mapa otwierała się szybciej; można ją usunąć w Ustawieniach („Wyczyść zapisane dane”). Współrzędne GPS nigdy nie opuszczają urządzenia.",
     "p3Title": "3. Asystent AI (usługa sieciowa)",
-    "p3Body": "W trybie online treść pytań wpisanych w czacie Przewodnika AI oraz przybliżony dystans do obiektów przekazywane są szyfrowanym połączeniem HTTPS do zewnętrznego interfejsu modeli językowych (Groq API) wyłącznie w celu wygenerowania odpowiedzi. Historia rozmowy zapisywana jest lokalnie w pamięci telefonu.",
+    "p3Body": "W trybie online treść pytań wpisanych w czacie Przewodnika AI oraz przybliżony dystans do obiektów (zaokrąglony do 100 m) przekazywane są szyfrowanym połączeniem HTTPS do zewnętrznego interfejsu modeli językowych (Groq API) wyłącznie w celu wygenerowania odpowiedzi. Współrzędne GPS nie są wysyłane. Historia rozmowy zapisywana jest lokalnie w pamięci telefonu.",
     "p4Title": "4. Pamięć lokalna",
     "p4Body": "Ulubione zabytki, wybrany język, motyw oraz historia czatu przechowywane są wyłącznie w pamięci lokalnej urządzenia (SQLite) i mogą zostać w każdej chwili wyczyszczone.",
     "termsTitle": "Regulamin Aplikacji „Visit Kożuchów”",
